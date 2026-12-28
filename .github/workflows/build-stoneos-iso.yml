@@ -27,9 +27,9 @@ on:
           - "1"
         default: "0"
       release_tag:
-        description: "GitHub Release etiketi (ör. v1.0.0)"
+        description: "GitHub Release etiketi (ör. v1.0.1)"
         required: false
-        default: "v1.0.0"
+        default: "v1.0.1"
 
 permissions:
   contents: write
@@ -76,7 +76,7 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v1.0.0"
+            TAG="v1.0.1"
           fi
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Yayın etiketi: ${TAG}"
@@ -163,7 +163,7 @@ jobs:
           fail_on_unmatched_files: false
           files: build/release_assets/*
           body: |
-            ## StoneOS v1.0.0 (Obsidian) — Saf Android TV x86_64 Bootable ISO
+            ## StoneOS ${{ steps.meta.outputs.release_tag }} (Obsidian) — Saf Android TV x86_64 Bootable ISO
 
             - **Taban:** Bliss OS 16 (x86_64, Intel HD / Mesa donanım hızlandırma, `libndk` ARM çeviri, Google Play Store)
             - **Ön Yüklü TV Uygulamaları:** Projectivy Launcher (varsayılan TV ana ekranı), SmartTube (reklamsız 4K YouTube), TiviMate (IPTV), Kodi x86, Material Files + `apks/` klasörüne bırakılan ek APK'lar
@@ -171,6 +171,6 @@ jobs:
             - **Doğrulama & İmza:** `.sha256`, `.sha512`, `.manifest.json`, `STONEOS-PUBLIC-KEY.asc` (ve GPG secret tanımlıysa `.asc` ayrık imza)
             - **Kurulum:** Tek USB ile Tam Otomatik SSD Kurulumu + Canlı Test (Live HDMI TV) modu
             - **Büyük ISO Birleştirme (`.part*` dosyaları varsa):**
-              - Windows CMD: `copy /b StoneOS-v1.0.0-x86_64.iso.part* StoneOS-v1.0.0-x86_64.iso`
-              - Linux / macOS: `cat StoneOS-v1.0.0-x86_64.iso.part* > StoneOS-v1.0.0-x86_64.iso`
+              - Windows CMD: `copy /b StoneOS-${{ steps.meta.outputs.release_tag }}-x86_64.iso.part* StoneOS-${{ steps.meta.outputs.release_tag }}-x86_64.iso`
+              - Linux / macOS: `cat StoneOS-${{ steps.meta.outputs.release_tag }}-x86_64.iso.part* > StoneOS-${{ steps.meta.outputs.release_tag }}-x86_64.iso`
             - **Not (DRM):** x86_64 PC donanımında Widevine L1 donanım anahtarı bulunmadığından Netflix/Disney+ Android uygulamaları Widevine L3 (SD) ile sınırlıdır; YouTube (SmartTube), IPTV (TiviMate/Kodi) ve yerel medya tam donanım hızlandırmalı çalışır.

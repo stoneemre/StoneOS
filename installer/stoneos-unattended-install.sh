@@ -18,7 +18,7 @@ ROOT_MNT="/tmp/stoneos_root"
 TOOLS_MNT="/tmp/install_tools"
 
 msg() {
-    echo "[StoneOS-INSTALL] $*"
+    echo "[StoneOS-INSTALL] $*" >&2
 }
 
 die() {
@@ -219,12 +219,21 @@ partition_disk() {
         die "Bolumleme araci bulunamadi (sgdisk / parted / sfdisk)!"
     fi
 
-    command -v partprobe >/dev/null 2>&1 && partprobe "$disk" 2>/dev/null || true
-    command -v mdev >/dev/null 2>&1 && mdev -s 2>/dev/null || true
-    sleep 3
-
     EFI_PART="$(part_path "$disk" 1)"
     ROOT_PART="$(part_path "$disk" 2)"
+
+    command -v partprobe >/dev/null 2>&1 && partprobe "$disk" 2>/dev/null || true
+    command -v blockdev >/dev/null 2>&1 && blockdev --rereadpt "$disk" 2>/dev/null || true
+
+    wait_p=0
+    while [ "$wait_p" -lt 10 ]; do
+        command -v mdev >/dev/null 2>&1 && mdev -s 2>/dev/null || true
+        if [ -b "$EFI_PART" ] && [ -b "$ROOT_PART" ]; then
+            break
+        fi
+        sleep 1
+        wait_p=$((wait_p + 1))
+    done
 
     [ -b "$EFI_PART" ] || die "EFI bolumu gorunmedi: ${EFI_PART}"
     [ -b "$ROOT_PART" ] || die "ROOT bolumu gorunmedi: ${ROOT_PART}"
@@ -267,10 +276,11 @@ deploy_system() {
     mkdir -p "${EFI_MNT}/EFI/BOOT" "${EFI_MNT}/boot/grub" "${ROOT_MNT}/boot/grub"
 
     if [ -d "${SRC_MNT}/efi/boot" ]; then
-        cp -a "${SRC_MNT}/efi/boot/"* "${EFI_MNT}/EFI/BOOT/" 2>/dev/null || true
+        cp -rf "${SRC_MNT}/efi/boot/"* "${EFI_MNT}/EFI/BOOT/" 2>/dev/null || true
     elif [ -d "${SRC_MNT}/EFI/BOOT" ]; then
-        cp -a "${SRC_MNT}/EFI/BOOT/"* "${EFI_MNT}/EFI/BOOT/" 2>/dev/null || true
+        cp -rf "${SRC_MNT}/EFI/BOOT/"* "${EFI_MNT}/EFI/BOOT/" 2>/dev/null || true
     fi
+    rm -f "${EFI_MNT}/EFI/BOOT/android.cfg"
 
     if [ -f "${SRC_MNT}/boot/grub/installed_grub.cfg" ]; then
         cp "${SRC_MNT}/boot/grub/installed_grub.cfg" "${EFI_MNT}/EFI/BOOT/grub.cfg"
@@ -292,7 +302,7 @@ deploy_system() {
 main() {
     clear 2>/dev/null || true
     echo "============================================================"
-    echo "   StoneOS v1.0.0 — Tam Otomatik (Sifir Soru) Kurulum"
+    echo "   StoneOS v1.0.1 — Tam Otomatik (Sifir Soru) Kurulum"
     echo "============================================================"
 
     load_storage_modules
@@ -300,6 +310,7 @@ main() {
     ensure_disk_tools
 
     TARGET_DISK="$(detect_target_disk)" || die "Uygun dahili SSD/HDD bulunamadi!"
+    [ -b "$TARGET_DISK" ] || die "Gecersiz hedef disk: ${TARGET_DISK}"
     DISK_NAME="$(basename "$TARGET_DISK")"
     DISK_MODEL="$(cat "/sys/block/${DISK_NAME}/device/model" 2>/dev/null || echo 'Dahili Disk')"
     DISK_SECTORS="$(cat "/sys/block/${DISK_NAME}/size" 2>/dev/null || echo 0)"
@@ -307,7 +318,7 @@ main() {
 
     echo ""
     echo "  Hedef Disk : ${TARGET_DISK} (${DISK_MODEL} ~ ${DISK_GB} GB)"
-    echo "  Islem      : Tamamen temizleyip StoneOS v1.0.0 kuracak."
+    echo "  Islem      : Tamamen temizleyip StoneOS v1.0.1 kuracak."
     echo ""
     echo "  5 saniye icinde basliyor... (Iptal icin Ctrl+C)"
     i=5
