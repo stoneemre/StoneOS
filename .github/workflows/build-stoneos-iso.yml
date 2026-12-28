@@ -103,7 +103,7 @@ jobs:
           STONEOS_GPG_PRIVATE_KEY: ${{ secrets.STONEOS_GPG_PRIVATE_KEY }}
           STONEOS_GPG_PASSPHRASE: ${{ secrets.STONEOS_GPG_PASSPHRASE }}
         run: |
-          sudo chown -R "$(id -u):$(id -g)" build/output
+          sudo chown -R "$(id -u):$(id -g)" build
           if [ -n "${STONEOS_GPG_PRIVATE_KEY:-}" ]; then
             printf '%s\n' "$STONEOS_GPG_PRIVATE_KEY" | gpg --batch --import
             KEY_ID="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/{print $10; exit}')"
@@ -130,10 +130,12 @@ jobs:
 
       - name: Release dosyalarını hazırla (2 GiB limit uyumlu)
         run: |
-          rm -rf build/release_assets
+          rm -rf build/cache build/release_assets
           mkdir -p build/release_assets
           for f in build/output/*.sha256 build/output/*.sha512 build/output/*.manifest.json build/output/*.asc keys/STONEOS-PUBLIC-KEY.asc; do
-            [ -f "$f" ] && cp -f "$f" build/release_assets/
+            if [ -f "$f" ]; then
+              cp -f "$f" build/release_assets/
+            fi
           done
           MAX_BYTES=2097152000
           for iso in build/output/*.iso; do
@@ -142,13 +144,14 @@ jobs:
             ISO_SIZE="$(stat -c%s "$iso")"
             echo "ISO: ${ISO_NAME} (${ISO_SIZE} bayt)"
             if [ "$ISO_SIZE" -lt "$MAX_BYTES" ]; then
-              cp -f "$iso" "build/release_assets/${ISO_NAME}"
+              mv -f "$iso" "build/release_assets/${ISO_NAME}"
             else
               echo "ISO 2 GiB GitHub Release limitini aşıyor; 1800 MiB parçalara bölünüyor..."
               split -b 1800M -d -a 2 "$iso" "build/release_assets/${ISO_NAME}.part"
             fi
           done
           ls -lh build/release_assets/
+          df -h .
 
       - name: GitHub Release olarak yayınla
         uses: softprops/action-gh-release@v2
