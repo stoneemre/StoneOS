@@ -1,16 +1,15 @@
 # ==============================================================================
-# StoneOS — Android Sistem Özellikleri (build.prop eki)
+# StoneOS — Güvenli Sistem Özellikleri (build.prop eki)
 # ==============================================================================
-# Derleme sırasında /system/build.prop içine güvenli biçimde eklenir/güncellenir.
+# Yalnızca Bliss OS 16 ile tam uyumlu, çökme riski olmayan ayarları içerir.
+# GPU/SurfaceFlinger/MediaCodec/native-bridge değerleri Bliss OS'un kendi
+# donanım otomatik algılamasına bırakılmıştır.
 
-# --- Saf Android TV Kimliği & StoneOS Markası ---
-ro.build.characteristics=tv
-ro.stoneos.version=1.0.3
+# --- StoneOS Sürüm & Kimlik ---
+ro.stoneos.version=1.0.4
 ro.stoneos.codename=Obsidian
 ro.stoneos.edition=x86_64-tvbox
-ro.build.display.id=StoneOS-1.0.3-x86_64
-ro.product.brand=StoneOS
-ro.product.model=StoneOS TV Box
+ro.build.display.id=StoneOS-1.0.4-x86_64
 
 # --- Varsayılan Bölge ve Saat Dilimi (Türkiye) ---
 ro.product.locale=tr-TR
@@ -19,27 +18,7 @@ persist.sys.language=tr
 persist.sys.country=TR
 persist.sys.timezone=Europe/Istanbul
 
-# --- Masaüstü / Tablet Öğelerini Kapat, TV Modunu Zorla ---
+# --- Masaüstü / Tablet Öğelerini Kapat ---
 persist.sys.taskbar.enable=0
 persist.sys.freeform_window_management=0
 qemu.hw.mainkeys=1
-ro.sf.lcd_density=320
-
-# --- Intel HD 620 / Mesa Donanım Hızlandırma & Akıcı 60Hz ---
-debug.sf.hw=1
-debug.egl.hw=1
-video.accelerate.hw=1
-debug.stagefright.ccodec=4
-persist.sys.ui.hw=1
-ro.surface_flinger.max_frame_buffer_acquired_buffers=3
-ro.surface_flinger.use_content_detection_for_refresh_rate=true
-
-# --- ARM Uygulama Çeviri Katmanı (libndk / libhoudini) Etkinleştirme ---
-ro.dalvik.vm.native.bridge=libndk_translation.so
-persist.sys.nativebridge=1
-
-# --- TV Box Güç & Sürekli Açık Kalma Politikası ---
-ro.config.low_ram=false
-wifi.supplicant_scan_interval=180
-pm.sleep_mode=0
-power.saving.mode=0

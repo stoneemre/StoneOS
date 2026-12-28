@@ -1,5 +1,5 @@
 # ==============================================================================
-# StoneOS v1.0.3 — Kurulu Sistem (SSD) GRUB2 Yapılandırması
+# StoneOS v1.0.4 — Kurulu Sistem (SSD) GRUB2 Yapılandırması
 # ==============================================================================
 # Akıllı otomatik açılış: TV bağlıysa display servisi dahili ekranı kapatır,
 # TV bağlı değilse laptop ekranı açık kalır (siyah ekran olmaz).
@@ -19,17 +19,17 @@ fi
 
 set tv_kernel_args="quiet root=/dev/ram0 androidboot.selinux=permissive SETUPWIZARD=0 button.lid_init_state=open consoleblank=0 SRC=/__STONEOS_INSTALL_DIR__ DATA="
 
-menuentry "StoneOS v1.0.3 (Akilli Otomatik — HDMI TV + Laptop)" --class android-x86 {
+menuentry "StoneOS v1.0.4 (Akilli Otomatik — HDMI TV + Laptop)" --class android-x86 {
     linux /__STONEOS_INSTALL_DIR__/kernel $tv_kernel_args
     initrd /__STONEOS_INSTALL_DIR__/initrd.img
 }
 
-menuentry "StoneOS v1.0.3 (Sadece Harici HDMI TV — Dahili Panel Kapali)" --class android-x86 {
+menuentry "StoneOS v1.0.4 (Sadece Harici HDMI TV — Dahili Panel Kapali)" --class android-x86 {
     linux /__STONEOS_INSTALL_DIR__/kernel $tv_kernel_args video=eDP-1:d video=LVDS-1:d
     initrd /__STONEOS_INSTALL_DIR__/initrd.img
 }
 
-menuentry "StoneOS v1.0.3 (Guvenli Grafik / Kurtarma Modu)" --class android-x86 {
+menuentry "StoneOS v1.0.4 (Guvenli Grafik / Kurtarma Modu)" --class android-x86 {
     linux /__STONEOS_INSTALL_DIR__/kernel root=/dev/ram0 androidboot.selinux=permissive SETUPWIZARD=0 nomodeset HWACCEL=0 SRC=/__STONEOS_INSTALL_DIR__ DATA=
     initrd /__STONEOS_INSTALL_DIR__/initrd.img
 }

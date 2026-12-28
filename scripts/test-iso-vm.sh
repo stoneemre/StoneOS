@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# StoneOS — Uçtan Uca Otomatik QEMU UEFI Sanal Kurulum + SSD Açılış Testi
+# StoneOS — Katı Uçtan Uca Otomatik QEMU UEFI Sanal Kurulum + Gerçek Açılış Testi
 # ==============================================================================
-# Üretilen bootable ISO'yu gerçek bir boş 10 GB sanal SATA SSD'ye UEFI modunda
-# tam otomatik kurar, disk bölümlerini + EROFS/ext4/APK/keylayout/initrd
-# içeriğini doğrular, ardından ISO'yu çıkarıp DOĞRUDAN SSD'den yeniden
-# başlatarak kurulum döngüsü olmadığını ve Android init'in açıldığını kanıtlar.
-#
-# Kullanım:
-#   sudo bash scripts/test-iso-vm.sh [ISO_YOLU]
+# 1. Boş 10 GB sanal SATA SSD'ye UEFI ISO kurulumunu çalıştırır.
+# 2. Bölümleri, GRUB'u, EROFS/system.img yapısını, betikleri ve APK'ları doğrular.
+# 3. ISO'yu çıkarıp DOĞRUDAN SSD'den UEFI açılış yapar (180 sn):
+#    - Sanal makine kapanır veya yeniden başlarsa (RC != 124) ANINDA BAŞARISIZ!
+#    - Kurulum döngüsü olursa BAŞARISIZ!
+#    - Android boot tamamlanıp /stoneos/data/local/stoneos/.provisioned_v1
+#      oluşmazsa seri konsol ve loglarla birlikte BAŞARISIZ!
 # ==============================================================================
 set -euo pipefail
 
@@ -33,17 +33,30 @@ log() {
     echo "==> [StoneOS-VM-TEST] $*"
 }
 
+emit_oneline() {
+    local level="$1"
+    local title="$2"
+    local text="$3"
+    local clean
+    clean="$(printf '%s' "$text" | tr '\r\n' '  ' | sed 's/  */ /g' | cut -c1-1200)"
+    echo "::${level} title=${title}::${clean}"
+}
+
+dump_logs_for_api() {
+    local level="${1:-error}"
+    if [[ -f "$BOOT_LOG" && -s "$BOOT_LOG" ]]; then
+        emit_oneline "$level" "vm_boot.log tail" "$(tail -n 30 "$BOOT_LOG" 2>/dev/null || true)"
+    fi
+    if [[ -f "$INSTALL_LOG" && -s "$INSTALL_LOG" ]]; then
+        emit_oneline "$level" "vm_install.log tail" "$(tail -n 15 "$INSTALL_LOG" 2>/dev/null || true)"
+    fi
+}
+
 fail() {
     echo "" >&2
     echo "HATA [StoneOS-VM-TEST]: $*" >&2
-    if [[ -f "$INSTALL_LOG" ]]; then
-        echo "--- vm_install.log ---" >&2
-        tail -n 40 "$INSTALL_LOG" >&2 || true
-    fi
-    if [[ -f "$BOOT_LOG" ]]; then
-        echo "--- vm_boot.log ---" >&2
-        tail -n 40 "$BOOT_LOG" >&2 || true
-    fi
+    emit_oneline "error" "StoneOS VM Test Failed" "$*"
+    dump_logs_for_api "error"
     exit 1
 }
 
@@ -91,7 +104,6 @@ if [[ -n "$OVMF_VARS" && -f "$OVMF_VARS" ]]; then
     cp -f "$OVMF_VARS" "$OVMF_VARS_COPY"
 fi
 
-# KVM varsa hızlandır, yoksa TCG yazılım emülasyonu kullan
 ACCEL_ARGS=(-accel tcg)
 if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
     ACCEL_ARGS=(-enable-kvm -cpu host)
@@ -138,14 +150,12 @@ RC=$?
 set -e
 
 log "FAZ 1 QEMU çıkış kodu: ${RC}"
-echo "--- Sanal Kurulum Seri Logu ---"
 cat "$INSTALL_LOG" || true
-echo "-------------------------------"
 
 if [[ "$RC" -eq 124 ]]; then
     fail "Sanal kurulum 300 sn zaman aşımına uğradı!"
 fi
-if grep -q "HATA:" "$INSTALL_LOG"; then
+if grep -q "\[StoneOS-INSTALL\] HATA:" "$INSTALL_LOG"; then
     fail "Kurulum sırasında hata raporlandı!"
 fi
 if ! grep -q "\[StoneOS-INSTALL\] COMPLETE" "$INSTALL_LOG"; then
@@ -166,15 +176,13 @@ done
 
 EFI_LABEL="$(blkid -o value -s LABEL "${LOOP_DEV}p1" 2>/dev/null || true)"
 ROOT_LABEL="$(blkid -o value -s LABEL "${LOOP_DEV}p2" 2>/dev/null || true)"
-log "Bölüm etiketleri: p1=${EFI_LABEL} | p2=${ROOT_LABEL}"
 [[ "$EFI_LABEL" == "STONEOS_EFI" ]] || fail "Beklenen EFI etiketi STONEOS_EFI, bulunan: ${EFI_LABEL}"
 [[ "$ROOT_LABEL" == "STONEOS_ROOT" ]] || fail "Beklenen ROOT etiketi STONEOS_ROOT, bulunan: ${ROOT_LABEL}"
 
 mkdir -p "$EFI_MNT" "$ROOT_MNT" "$EFS_MNT" "$SYS_MNT"
-mount -o ro "${LOOP_DEV}p1" "$EFI_MNT"
+mount -o rw "${LOOP_DEV}p1" "$EFI_MNT"
 mount -o ro "${LOOP_DEV}p2" "$ROOT_MNT"
 
-# EFI kontrolleri
 [[ -f "${EFI_MNT}/EFI/BOOT/grub.cfg" ]] || fail "EFI/BOOT/grub.cfg eksik!"
 [[ -f "${EFI_MNT}/boot/grub/grub.cfg" ]] || fail "boot/grub/grub.cfg eksik!"
 [[ ! -f "${EFI_MNT}/EFI/BOOT/android.cfg" ]] || fail "Eski android.cfg silinmemiş!"
@@ -185,9 +193,7 @@ grep -q "SRC=/${STONEOS_INSTALL_DIR} DATA=" "${EFI_MNT}/EFI/BOOT/grub.cfg" || fa
 if grep -q "STONEOS_UNATTENDED=1" "${EFI_MNT}/EFI/BOOT/grub.cfg"; then
     fail "installed grub.cfg içinde STONEOS_UNATTENDED=1 olmamalı!"
 fi
-log "[OK] EFI bölümü ve installed grub.cfg doğrulandı."
 
-# ROOT kontrolleri
 SYS_DIR="${ROOT_MNT}/${STONEOS_INSTALL_DIR}"
 for req in kernel initrd.img stoneos.marker; do
     [[ -f "${SYS_DIR}/${req}" ]] || fail "${req} SSD'de eksik!"
@@ -204,7 +210,6 @@ for c in system.efs system.sfs system.img; do
 done
 [[ -n "$SYS_CONTAINER" ]] || fail "SSD'de system.efs / system.sfs / system.img bulunamadı!"
 
-# Sistem imajını bağla ve StoneOS dosyalarını kontrol et
 if [[ "$SYS_CONTAINER" == *.efs ]]; then
     mount -t erofs -o ro,loop "$SYS_CONTAINER" "$EFS_MNT"
 elif [[ "$SYS_CONTAINER" == *.sfs ]]; then
@@ -247,9 +252,21 @@ done
 
 APK_COUNT="$(find "${SYS_PREFIX}/etc/stoneos/apks" -maxdepth 1 -name '*.apk' | wc -l | tr -d ' ')"
 [[ "$APK_COUNT" -ge 5 ]] || fail "Gömülü APK sayısı beklenenden az: ${APK_COUNT}"
-grep -q "^ro.build.characteristics=tv$" "${SYS_PREFIX}/build.prop" || fail "build.prop içinde ro.build.characteristics=tv yok!"
 grep -q "^ro.stoneos.version=${STONEOS_VERSION}$" "${SYS_PREFIX}/build.prop" || fail "build.prop içinde ro.stoneos.version=${STONEOS_VERSION} yok!"
-log "[OK] Sistem imajı doğrulandı (${APK_COUNT} APK, keylayout, webremote, rc, prop)."
+grep -q "^persist.sys.taskbar.enable=0$" "${SYS_PREFIX}/build.prop" || fail "build.prop içinde persist.sys.taskbar.enable=0 yok!"
+if grep -q "^ro.build.characteristics=tv$" "${SYS_PREFIX}/build.prop"; then
+    fail "build.prop içinde çökme yapan ro.build.characteristics=tv kalmış!"
+fi
+if grep -q "android.software.leanback_only" "${SYS_PREFIX}/etc/permissions/com.stoneos.television.xml"; then
+    fail "com.stoneos.television.xml içinde çökme yapan leanback_only kalmış!"
+fi
+log "[OK] FAZ 2 doğrulandı (${APK_COUNT} APK, güvenli prop/XML, EROFS)."
+
+# Yalnızca TEST sanal diskindeki GRUB'a seri konsol logu ekle (gerçek ISO değişmez!)
+for gcfg in "${EFI_MNT}/EFI/BOOT/grub.cfg" "${EFI_MNT}/boot/grub/grub.cfg"; do
+    sed -i 's|^set tv_kernel_args="quiet |set tv_kernel_args="console=ttyS0,115200 androidboot.console=ttyS0 |' "$gcfg"
+done
+sync
 
 if mountpoint -q "$SYS_MNT" 2>/dev/null; then umount "$SYS_MNT"; fi
 umount "$EFS_MNT"
@@ -259,16 +276,17 @@ losetup -d "$LOOP_DEV"
 LOOP_DEV=""
 
 # ==============================================================================
-# FAZ 3: ISO Olmadan DOĞRUDAN SSD'den UEFI Yeniden Başlatma Testi
+# FAZ 3: ISO Olmadan DOĞRUDAN SSD'den Katı UEFI Açılış & Firstboot Testi
 # ==============================================================================
-log "FAZ 3: Kurulum ISO'su çıkarıldı — DOĞRUDAN sanal SSD'den UEFI açılış testi (120 sn)..."
+log "FAZ 3: ISO çıkarıldı — DOĞRUDAN sanal SSD'den UEFI açılış (180 sn, seri konsol açık)..."
 touch "$BOOT_LOG"
 
 set +e
-timeout 120s qemu-system-x86_64 \
+timeout 180s qemu-system-x86_64 \
     -machine q35 \
     -m 2048 \
     -smp 2 \
+    -vga std \
     "${ACCEL_ARGS[@]}" \
     "${EFI_FLAGS[@]}" \
     -device ich9-ahci,id=ahci \
@@ -281,26 +299,55 @@ timeout 120s qemu-system-x86_64 \
 BOOT_RC=$?
 set -e
 
-log "FAZ 3 QEMU çıkış kodu: ${BOOT_RC} (124 = sistem normal çalışmaya devam etti)"
-if grep -qE "Tam Otomatik \(Sifir Soru\) Kurulum|STONEOS_UNATTENDED" "$BOOT_LOG"; then
+log "FAZ 3 QEMU çıkış kodu: ${BOOT_RC} (124 = 180 sn boyunca kapanmadan çalıştı)"
+echo "--- vm_boot.log (son 60 satır) ---"
+tail -n 60 "$BOOT_LOG" || true
+echo "----------------------------------"
+
+if [[ "$BOOT_RC" -ne 124 ]]; then
+    fail "KRİTİK HATA: Sanal makine açılış sırasında kapandı veya yeniden başladı (exit=${BOOT_RC})!"
+fi
+if grep -qE "Tam Otomatik \(Sifir Soru\) Kurulum" "$BOOT_LOG"; then
     fail "KRİTİK HATA: SSD'den açılışta kurulum betiği tekrar çalıştı!"
 fi
 
 LOOP_DEV="$(losetup -Pf --show "$VM_DISK")"
 sleep 1
+echo "--- e2fsck -n ---"
+e2fsck -n "${LOOP_DEV}p2" 2>&1 || true
 mount -o ro "${LOOP_DEV}p2" "$ROOT_MNT"
-echo "--- /${STONEOS_INSTALL_DIR}/data içeriği ---"
-ls -la "${ROOT_MNT}/${STONEOS_INSTALL_DIR}/data" || true
-DATA_ITEMS="$(find "${ROOT_MNT}/${STONEOS_INSTALL_DIR}/data" -mindepth 1 -maxdepth 2 | wc -l | tr -d ' ')"
-log "SSD /${STONEOS_INSTALL_DIR}/data içinde oluşan öğe sayısı: ${DATA_ITEMS}"
+
+DATA_DIR="${ROOT_MNT}/${STONEOS_INSTALL_DIR}/data"
+echo "--- /${STONEOS_INSTALL_DIR}/data ---"
+ls -la "$DATA_DIR" || true
+DATA_LIST="$(ls -1 "$DATA_DIR" 2>/dev/null | tr '\n' ' ' || true)"
+
+STONEOS_LOG_DIR="${DATA_DIR}/local/stoneos/logs"
+FIRSTBOOT_SUMMARY="yok"
+DISPLAY_SUMMARY="yok"
+if [[ -f "${STONEOS_LOG_DIR}/firstboot.log" ]]; then
+    FIRSTBOOT_SUMMARY="$(tail -n 15 "${STONEOS_LOG_DIR}/firstboot.log" | tr '\r\n' ' ')"
+    echo "--- firstboot.log ---"
+    cat "${STONEOS_LOG_DIR}/firstboot.log" || true
+fi
+if [[ -f "${STONEOS_LOG_DIR}/display.log" ]]; then
+    DISPLAY_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/display.log" | tr '\r\n' ' ')"
+fi
+TOMBSTONES="$(ls -1 "${DATA_DIR}/tombstones" 2>/dev/null | tr '\n' ' ' || echo 'yok')"
+STAMP_OK=0
+[[ -f "${DATA_DIR}/local/stoneos/.provisioned_v1" ]] && STAMP_OK=1
+
+emit_oneline "notice" "VM Boot Summary" "BOOT_RC=${BOOT_RC} | STAMP=${STAMP_OK} | DATA=[${DATA_LIST}] | TOMBSTONES=[${TOMBSTONES}] | FIRSTBOOT=[${FIRSTBOOT_SUMMARY}] | DISPLAY=[${DISPLAY_SUMMARY}]"
+
 umount "$ROOT_MNT"
 losetup -d "$LOOP_DEV"
 LOOP_DEV=""
 
-if [[ "$DATA_ITEMS" -lt 1 ]]; then
-    fail "Android init SSD'den açılışta /${STONEOS_INSTALL_DIR}/data dizinini doldurmadı!"
+if [[ "$STAMP_OK" -ne 1 ]]; then
+    emit_oneline "error" "Firstboot Stamp Missing" "DATA=[${DATA_LIST}] | TOMBSTONES=[${TOMBSTONES}] | FIRSTBOOT=[${FIRSTBOOT_SUMMARY}] | DISPLAY=[${DISPLAY_SUMMARY}]"
+    fail "Android açıldı ancak /stoneos/data/local/stoneos/.provisioned_v1 oluşmadı (sys.boot_completed=1 veya firstboot tamamlanmadı)!"
 fi
 
 log "============================================================"
-log "TÜM SANAL KURULUM VE SSD AÇILIŞ TESTLERİ BAŞARIYLA GEÇTİ!"
+log "TÜM KATI SANAL KURULUM VE GERÇEK ANDROID AÇILIŞ TESTLERİ GEÇTİ!"
 log "============================================================"

@@ -304,9 +304,9 @@ main() {
 
     clear 2>/dev/null || true
     echo "============================================================"
-    echo "   StoneOS v1.0.3 — Tam Otomatik (Sifir Soru) Kurulum"
+    echo "   StoneOS v1.0.4 — Tam Otomatik (Sifir Soru) Kurulum"
     echo "============================================================"
-    [ -n "$SERIAL_LOG" ] && echo "[StoneOS-INSTALL] START v1.0.3" > "$SERIAL_LOG" 2>/dev/null || true
+    [ -n "$SERIAL_LOG" ] && echo "[StoneOS-INSTALL] START v1.0.4" > "$SERIAL_LOG" 2>/dev/null || true
 
     load_storage_modules
     mount_source_media
@@ -322,7 +322,7 @@ main() {
 
     echo ""
     echo "  Hedef Disk : ${TARGET_DISK} (${DISK_MODEL} ~ ${DISK_GB} GB)"
-    echo "  Islem      : Tamamen temizleyip StoneOS v1.0.3 kuracak."
+    echo "  Islem      : Tamamen temizleyip StoneOS v1.0.4 kuracak."
     echo ""
     echo "  5 saniye icinde basliyor... (Iptal icin Ctrl+C)"
     [ -n "$SERIAL_LOG" ] && echo "[StoneOS-INSTALL] TARGET_DISK=${TARGET_DISK} (~${DISK_GB}GB)" > "$SERIAL_LOG" 2>/dev/null || true

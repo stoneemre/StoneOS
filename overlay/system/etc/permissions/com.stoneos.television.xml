@@ -1,29 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  StoneOS — Android TV (Leanback) Sistem Özellik Bildirimi
-  Bu dosya sisteme gerçek bir Android TV Box kimliği kazandırır.
-  Uygulamalar ve başlatıcılar (Projectivy, SmartTube, TiviMate, Kodi vb.)
-  bu bayrakları okuyarak doğrudan TV (10-foot / kumanda) arayüzünü açar.
-  Not: Play Store uyumluluğu için dokunmatik ekran özellikleri unavailable
-  olarak işaretlenmemiştir.
+  StoneOS — Güvenli Android TV (Leanback) Özellik Bildirimi
+  Not: Standart Bliss OS 16 (non-ATV) yapısında TvSystemUI / TvSettings
+  bulunmadığı için SystemServer / SystemUI çökmesini önlemek amacıyla
+  leanback_only, hardware.type.television ve unavailable-feature bayrakları
+  bilinçli olarak eklenmemiştir.
 -->
 <permissions>
-    <!-- Temel Android TV ve Leanback UI özellikleri -->
     <feature name="android.software.leanback" />
-    <feature name="android.software.leanback_only" />
-    <feature name="android.hardware.type.television" />
-
-    <!-- Kumanda (D-Pad), Air Mouse ve Oyun Kolu desteği -->
     <feature name="android.hardware.gamepad" />
     <feature name="android.hardware.faketouch" />
-
-    <!-- Resim içinde resim (PiP), canlı TV ve widget desteği -->
     <feature name="android.software.picture_in_picture" />
     <feature name="android.software.live_tv" />
     <feature name="android.software.app_widgets" />
-
-    <!-- TV kutularında olmayan telefon/kamera bağımlılıklarını devre dışı bırak -->
-    <unavailable-feature name="android.hardware.telephony" />
-    <unavailable-feature name="android.hardware.camera" />
-    <unavailable-feature name="android.hardware.camera.autofocus" />
 </permissions>

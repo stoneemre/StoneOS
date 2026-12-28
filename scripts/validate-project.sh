@@ -83,10 +83,18 @@ else
 fi
 
 if [[ -f "${PROJECT_ROOT}/overlay/system/etc/stoneos/stoneos.prop" ]] && \
-   grep -q '^ro.build.characteristics=tv$' "${PROJECT_ROOT}/overlay/system/etc/stoneos/stoneos.prop"; then
-    ok "stoneos.prop TV kimliği doğrulandı"
+   grep -q '^ro.stoneos.version=' "${PROJECT_ROOT}/overlay/system/etc/stoneos/stoneos.prop" && \
+   grep -q '^persist.sys.taskbar.enable=0$' "${PROJECT_ROOT}/overlay/system/etc/stoneos/stoneos.prop" && \
+   ! grep -q '^ro.build.characteristics=tv$' "${PROJECT_ROOT}/overlay/system/etc/stoneos/stoneos.prop"; then
+    ok "stoneos.prop güvenli yapılandırma doğrulandı"
 else
-    err "stoneos.prop eksik veya hatalı!"
+    err "stoneos.prop eksik veya çökme yapan TV özelliği içeriyor!"
+fi
+
+if ! grep -q 'android.software.leanback_only' "$XML_FILE"; then
+    ok "com.stoneos.television.xml güvenli (leanback_only yok)"
+else
+    err "com.stoneos.television.xml içinde çökme yapan leanback_only var!"
 fi
 
 # 4. init.rc içindeki tüm betik referansları mevcut mu?

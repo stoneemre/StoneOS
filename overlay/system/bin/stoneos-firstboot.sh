@@ -200,6 +200,7 @@ main() {
     /system/bin/sh /system/bin/stoneos-remote-autoconfig.sh >/dev/null 2>&1 || true
 
     date '+%Y-%m-%d %H:%M:%S' > "$STAMP_FILE"
+    sync
     log "=== StoneOS İlk Kurulum Başarıyla Tamamlandı ==="
 }
 

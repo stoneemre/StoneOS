@@ -324,10 +324,10 @@ patch_erofs_image() {
         inject_overlay_into_tree "$erofs_work"
     fi
 
-    log "EROFS imajı yeniden paketleniyor (mkfs.erofs -zlz4hc)..."
+    log "EROFS imajı yeniden paketleniyor (mkfs.erofs -zlz4hc -b 4096)..."
     local tmp_out="${erofs_img}.new"
     rm -f "$tmp_out"
-    mkfs.erofs -zlz4hc "$tmp_out" "$erofs_work"
+    mkfs.erofs -zlz4hc -b 4096 "$tmp_out" "$erofs_work"
     mv -f "$tmp_out" "$erofs_img"
     rm -rf "$erofs_work"
     log "EROFS imajı başarıyla yamalandı."

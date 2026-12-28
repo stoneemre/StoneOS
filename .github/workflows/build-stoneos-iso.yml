@@ -27,9 +27,9 @@ on:
           - "1"
         default: "0"
       release_tag:
-        description: "GitHub Release etiketi (ör. v1.0.3)"
+        description: "GitHub Release etiketi (ör. v1.0.4)"
         required: false
-        default: "v1.0.3"
+        default: "v1.0.4"
 
 permissions:
   contents: write
@@ -78,7 +78,7 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v1.0.3"
+            TAG="v1.0.4"
           fi
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Yayın etiketi: ${TAG}"
