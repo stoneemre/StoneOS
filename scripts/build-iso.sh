@@ -253,6 +253,26 @@ EOF
 
     # 9. build.prop özelliklerini birleştir
     merge_build_prop "${SYS_PREFIX}/build.prop" "${PROJECT_ROOT}/overlay/system/etc/stoneos/stoneos.prop"
+
+    # 10. Orijinal Bliss OS SELinux etiketlerini (security.selinux) yeni dosyalara kopyala
+    if command -v getfattr >/dev/null 2>&1 && command -v setfattr >/dev/null 2>&1; then
+        local bin_ctx etc_ctx
+        bin_ctx="$(getfattr --only-values -n security.selinux "${SYS_PREFIX}/bin/sh" 2>/dev/null || echo 'u:object_r:system_file:s0')"
+        etc_ctx="$(getfattr --only-values -n security.selinux "${SYS_PREFIX}/build.prop" 2>/dev/null || echo 'u:object_r:system_file:s0')"
+        for f in "${SYS_PREFIX}/bin/stoneos-"*.sh; do
+            [[ -f "$f" ]] && setfattr -n security.selinux -v "$bin_ctx" "$f" 2>/dev/null || true
+        done
+        setfattr -n security.selinux -v "$etc_ctx" "${SYS_PREFIX}/etc/permissions/com.stoneos.television.xml" 2>/dev/null || true
+        setfattr -n security.selinux -v "$etc_ctx" "${SYS_PREFIX}/etc/init/stoneos.rc" 2>/dev/null || true
+        find "${SYS_PREFIX}/etc/stoneos" -exec setfattr -n security.selinux -v "$etc_ctx" {} + 2>/dev/null || true
+        for kl in "${SYS_PREFIX}/usr/keylayout/"*.kl; do
+            [[ -f "$kl" ]] && setfattr -n security.selinux -v "$etc_ctx" "$kl" 2>/dev/null || true
+        done
+        log "SELinux xattr kontrolü (sh): $(getfattr -d -m security.selinux "${SYS_PREFIX}/bin/sh" 2>/dev/null | tr '\n' ' ' || echo 'yok')"
+        log "SELinux xattr kontrolü (firstboot): $(getfattr -d -m security.selinux "${SYS_PREFIX}/bin/stoneos-firstboot.sh" 2>/dev/null | tr '\n' ' ' || echo 'yok')"
+    else
+        log "UYARI: getfattr/setfattr bulunamadı; SELinux etiket kopyalama atlandı."
+    fi
 }
 
 patch_ext4_image() {

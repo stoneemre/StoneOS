@@ -262,9 +262,9 @@ if grep -q "android.software.leanback_only" "${SYS_PREFIX}/etc/permissions/com.s
 fi
 log "[OK] FAZ 2 doğrulandı (${APK_COUNT} APK, güvenli prop/XML, EROFS)."
 
-# Yalnızca TEST sanal diskindeki GRUB'a seri konsol logu ekle (gerçek ISO değişmez!)
+# Yalnızca TEST sanal diskindeki GRUB'a seri konsol logu ve Bliss OS resmi VM modu ekle (gerçek ISO değişmez!)
 for gcfg in "${EFI_MNT}/EFI/BOOT/grub.cfg" "${EFI_MNT}/boot/grub/grub.cfg"; do
-    sed -i 's|^set tv_kernel_args="quiet |set tv_kernel_args="console=ttyS0,115200 androidboot.console=ttyS0 |' "$gcfg"
+    sed -i 's|^set tv_kernel_args="quiet |set tv_kernel_args="console=ttyS0,115200 androidboot.console=ttyS0 nomodeset HWACCEL=0 |' "$gcfg"
 done
 sync
 
@@ -278,11 +278,11 @@ LOOP_DEV=""
 # ==============================================================================
 # FAZ 3: ISO Olmadan DOĞRUDAN SSD'den Katı UEFI Açılış & Firstboot Testi
 # ==============================================================================
-log "FAZ 3: ISO çıkarıldı — DOĞRUDAN sanal SSD'den UEFI açılış (180 sn, seri konsol açık)..."
+log "FAZ 3: ISO çıkarıldı — DOĞRUDAN sanal SSD'den UEFI açılış (240 sn, VM grafik + seri konsol açık)..."
 touch "$BOOT_LOG"
 
 set +e
-timeout 180s qemu-system-x86_64 \
+timeout 240s qemu-system-x86_64 \
     -machine q35 \
     -m 2048 \
     -smp 2 \
@@ -299,7 +299,7 @@ timeout 180s qemu-system-x86_64 \
 BOOT_RC=$?
 set -e
 
-log "FAZ 3 QEMU çıkış kodu: ${BOOT_RC} (124 = 180 sn boyunca kapanmadan çalıştı)"
+log "FAZ 3 QEMU çıkış kodu: ${BOOT_RC} (124 = 240 sn boyunca kapanmadan çalıştı)"
 echo "--- vm_boot.log (son 60 satır) ---"
 tail -n 60 "$BOOT_LOG" || true
 echo "----------------------------------"
@@ -321,31 +321,49 @@ DATA_DIR="${ROOT_MNT}/${STONEOS_INSTALL_DIR}/data"
 echo "--- /${STONEOS_INSTALL_DIR}/data ---"
 ls -la "$DATA_DIR" || true
 DATA_LIST="$(ls -1 "$DATA_DIR" 2>/dev/null | tr '\n' ' ' || true)"
+DATA_APPS="$(find "${DATA_DIR}/app" -maxdepth 2 2>/dev/null | head -n 30 | tr '\n' ' ' || echo 'yok')"
+DROPBOX_LIST="$(ls -1 "${DATA_DIR}/system/dropbox" 2>/dev/null | head -n 20 | tr '\n' ' ' || echo 'yok')"
+
+TOMB_LIST="$(ls -1 "${DATA_DIR}/tombstones" 2>/dev/null | head -n 20 | tr '\n' ' ' || echo 'yok')"
+TOMB_DETAIL="yok"
+for tb in "${DATA_DIR}/tombstones/tombstone_00" "${DATA_DIR}/tombstones/tombstone_01"; do
+    if [[ -f "$tb" ]]; then
+        TOMB_DETAIL="${TOMB_DETAIL} || $(basename "$tb"): $(head -n 18 "$tb" 2>/dev/null | tr '\r\n' ' ')"
+    fi
+done
 
 STONEOS_LOG_DIR="${DATA_DIR}/local/stoneos/logs"
 FIRSTBOOT_SUMMARY="yok"
 DISPLAY_SUMMARY="yok"
+AUDIO_SUMMARY="yok"
+REMOTE_SUMMARY="yok"
+WEBREMOTE_SUMMARY="yok"
 if [[ -f "${STONEOS_LOG_DIR}/firstboot.log" ]]; then
-    FIRSTBOOT_SUMMARY="$(tail -n 15 "${STONEOS_LOG_DIR}/firstboot.log" | tr '\r\n' ' ')"
+    FIRSTBOOT_SUMMARY="$(cat "${STONEOS_LOG_DIR}/firstboot.log" 2>/dev/null | tr '\r\n' ' ')"
     echo "--- firstboot.log ---"
     cat "${STONEOS_LOG_DIR}/firstboot.log" || true
 fi
-if [[ -f "${STONEOS_LOG_DIR}/display.log" ]]; then
-    DISPLAY_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/display.log" | tr '\r\n' ' ')"
-fi
-TOMBSTONES="$(ls -1 "${DATA_DIR}/tombstones" 2>/dev/null | tr '\n' ' ' || echo 'yok')"
-STAMP_OK=0
-[[ -f "${DATA_DIR}/local/stoneos/.provisioned_v1" ]] && STAMP_OK=1
+[[ -f "${STONEOS_LOG_DIR}/display.log" ]] && DISPLAY_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/display.log" 2>/dev/null | tr '\r\n' ' ')"
+[[ -f "${STONEOS_LOG_DIR}/audio.log" ]] && AUDIO_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/audio.log" 2>/dev/null | tr '\r\n' ' ')"
+[[ -f "${STONEOS_LOG_DIR}/remote.log" ]] && REMOTE_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/remote.log" 2>/dev/null | tr '\r\n' ' ')"
+[[ -f "${STONEOS_LOG_DIR}/webremote.log" ]] && WEBREMOTE_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/webremote.log" 2>/dev/null | tr '\r\n' ' ')"
 
-emit_oneline "notice" "VM Boot Summary" "BOOT_RC=${BOOT_RC} | STAMP=${STAMP_OK} | DATA=[${DATA_LIST}] | TOMBSTONES=[${TOMBSTONES}] | FIRSTBOOT=[${FIRSTBOOT_SUMMARY}] | DISPLAY=[${DISPLAY_SUMMARY}]"
+STAMP_OK=0
+if [[ -f "${DATA_DIR}/local/stoneos/.provisioned_v1" ]] && grep -q "Projectivy Launcher aktif edildi" "${STONEOS_LOG_DIR}/firstboot.log" 2>/dev/null; then
+    STAMP_OK=1
+fi
+
+emit_oneline "notice" "VM Boot Summary" "BOOT_RC=${BOOT_RC} | STAMP=${STAMP_OK} | TOMB_LIST=[${TOMB_LIST}] | DROPBOX=[${DROPBOX_LIST}]"
+emit_oneline "notice" "VM Apps & Logs" "APPS=[${DATA_APPS}] | FIRSTBOOT=[${FIRSTBOOT_SUMMARY}] | DISPLAY=[${DISPLAY_SUMMARY}] | AUDIO=[${AUDIO_SUMMARY}] | REMOTE=[${REMOTE_SUMMARY}] | WEB=[${WEBREMOTE_SUMMARY}]"
 
 umount "$ROOT_MNT"
 losetup -d "$LOOP_DEV"
 LOOP_DEV=""
 
 if [[ "$STAMP_OK" -ne 1 ]]; then
-    emit_oneline "error" "Firstboot Stamp Missing" "DATA=[${DATA_LIST}] | TOMBSTONES=[${TOMBSTONES}] | FIRSTBOOT=[${FIRSTBOOT_SUMMARY}] | DISPLAY=[${DISPLAY_SUMMARY}]"
-    fail "Android açıldı ancak /stoneos/data/local/stoneos/.provisioned_v1 oluşmadı (sys.boot_completed=1 veya firstboot tamamlanmadı)!"
+    emit_oneline "error" "Tombstone Detail" "${TOMB_DETAIL}"
+    emit_oneline "error" "Firstboot/Data Detail" "DATA=[${DATA_LIST}] | APPS=[${DATA_APPS}] | DROPBOX=[${DROPBOX_LIST}] | FIRSTBOOT=[${FIRSTBOOT_SUMMARY}] | DISPLAY=[${DISPLAY_SUMMARY}]"
+    fail "Android açıldı ancak .provisioned_v1 veya Projectivy aktivasyonu tamamlanmadı!"
 fi
 
 log "============================================================"

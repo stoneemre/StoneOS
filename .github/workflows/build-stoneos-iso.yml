@@ -62,6 +62,7 @@ jobs:
             curl \
             jq \
             file \
+            attr \
             gnupg \
             qemu-system-x86 \
             ovmf \
