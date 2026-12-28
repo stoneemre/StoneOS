@@ -1,0 +1,72 @@
+# ==============================================================================
+# StoneOS — Android Init Servis ve Tetikleyici Tanımları
+# ==============================================================================
+# Konum: /system/etc/init/stoneos.rc
+# Görev:
+#   1. Erken açılışta StoneOS çalışma bayrağını aktif eder.
+#   2. Sistem açıldığında (sys.boot_completed=1) HDMI görüntü, HDMI ses,
+#      LG/USB/IR/CEC kumanda algılama, sıfır dokunuşlu ilk kurulum ve
+#      dahili Wi-Fi telefon kumandasını otomatik başlatır.
+#   3. Arka planda hafif HDMI hotplug izleyicisini çalıştırır.
+# Not: ro.build.characteristics salt-okunurdur ve build.prop üzerinden ayarlanır.
+
+on early-init
+    setprop persist.sys.stoneos.enabled 1
+
+on post-fs-data
+    mkdir /data/local/stoneos 0755 root root
+    mkdir /data/local/stoneos/logs 0755 root root
+
+on property:sys.boot_completed=1
+    start stoneos_display_autoconfig
+    start stoneos_audio_autoconfig
+    start stoneos_remote_autoconfig
+    start stoneos_firstboot
+    start stoneos_hdmi_watcher
+    start stoneos_webremote
+
+service stoneos_display_autoconfig /system/bin/sh /system/bin/stoneos-display-autoconfig.sh
+    class late_start
+    user root
+    group root graphics
+    oneshot
+    disabled
+    seclabel u:r:su:s0
+
+service stoneos_audio_autoconfig /system/bin/sh /system/bin/stoneos-audio-autoconfig.sh
+    class late_start
+    user root
+    group root audio
+    oneshot
+    disabled
+    seclabel u:r:su:s0
+
+service stoneos_remote_autoconfig /system/bin/sh /system/bin/stoneos-remote-autoconfig.sh
+    class late_start
+    user root
+    group root input bluetooth
+    oneshot
+    disabled
+    seclabel u:r:su:s0
+
+service stoneos_firstboot /system/bin/sh /system/bin/stoneos-firstboot.sh
+    class late_start
+    user root
+    group root system
+    oneshot
+    disabled
+    seclabel u:r:su:s0
+
+service stoneos_hdmi_watcher /system/bin/sh /system/bin/stoneos-hdmi-watcher.sh
+    class late_start
+    user root
+    group root graphics audio
+    disabled
+    seclabel u:r:su:s0
+
+service stoneos_webremote /system/bin/sh /system/bin/stoneos-webremote.sh
+    class late_start
+    user root
+    group root inet system
+    disabled
+    seclabel u:r:su:s0

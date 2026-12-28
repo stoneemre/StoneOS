@@ -1,0 +1,138 @@
+name: Build StoneOS Bootable ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      bliss_iso_url:
+        description: "Opsiyonel özel Bliss OS 16 x86_64 ISO URL (boş bırakılırsa varsayılan resmi sürüm kullanılır)"
+        required: false
+        default: ""
+      display_policy:
+        description: "TV çözünürlük politikası (auto = 4K TV'de akıcı 1080p UI + 4K video | native = 4K UI)"
+        required: false
+        type: choice
+        options:
+          - auto
+          - native
+        default: auto
+      grub_default:
+        description: "USB açılış varsayılanı (0 = Tam Otomatik Kurulum | 1 = Canlı Test HDMI TV Modu)"
+        required: false
+        type: choice
+        options:
+          - "0"
+          - "1"
+        default: "0"
+      release_tag:
+        description: "GitHub Release etiketi (ör. v1.0.0)"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-iso:
+    name: Build StoneOS x86_64 Hybrid ISO
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Derleme araçlarını kur
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            squashfs-tools \
+            erofs-utils \
+            xorriso \
+            isolinux \
+            syslinux-common \
+            cpio \
+            gzip \
+            zstd \
+            lz4 \
+            xz-utils \
+            e2fsprogs \
+            dosfstools \
+            curl \
+            jq \
+            file \
+            gnupg \
+            python3
+
+      - name: Proje doğrulama testlerini çalıştır
+        run: bash scripts/validate-project.sh
+
+      - name: Kullanıcı parametrelerini uygula
+        run: |
+          if [ -n "${{ inputs.bliss_iso_url }}" ]; then
+            sed -i "s|^BLISS_ISO_URL=.*|BLISS_ISO_URL=\"${{ inputs.bliss_iso_url }}\"|" config/stoneos.conf
+          fi
+          if [ -n "${{ inputs.display_policy }}" ]; then
+            sed -i "s|^STONEOS_DISPLAY_POLICY=.*|STONEOS_DISPLAY_POLICY=\"${{ inputs.display_policy }}\"|" config/stoneos.conf
+          fi
+          if [ -n "${{ inputs.grub_default }}" ]; then
+            sed -i "s|^STONEOS_GRUB_DEFAULT=.*|STONEOS_GRUB_DEFAULT=\"${{ inputs.grub_default }}\"|" config/stoneos.conf
+          fi
+
+      - name: Tek parça StoneOS ISO dosyasını oluştur
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: sudo -E bash scripts/build-iso.sh
+
+      - name: Opsiyonel GPG imzalama ve doğrulama
+        env:
+          STONEOS_GPG_PRIVATE_KEY: ${{ secrets.STONEOS_GPG_PRIVATE_KEY }}
+          STONEOS_GPG_PASSPHRASE: ${{ secrets.STONEOS_GPG_PASSPHRASE }}
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" build/output
+          if [ -n "${STONEOS_GPG_PRIVATE_KEY:-}" ]; then
+            printf '%s\n' "$STONEOS_GPG_PRIVATE_KEY" | gpg --batch --import
+            KEY_ID="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/{print $10; exit}')"
+            echo "GPG anahtarı içe aktarıldı: ${KEY_ID}"
+            GPG_SIGN_ARGS=(--batch --yes --armor --detach-sign --local-user "$KEY_ID")
+            if [ -n "${STONEOS_GPG_PASSPHRASE:-}" ]; then
+              GPG_SIGN_ARGS+=(--pinentry-mode loopback --passphrase "$STONEOS_GPG_PASSPHRASE")
+            fi
+            for iso in build/output/*.iso; do
+              [ -f "$iso" ] || continue
+              gpg "${GPG_SIGN_ARGS[@]}" --output "${iso}.asc" "$iso"
+              gpg --verify "${iso}.asc" "$iso"
+              echo "GPG imzası doğrulandı: ${iso}.asc"
+            done
+          else
+            echo "STONEOS_GPG_PRIVATE_KEY tanımlı değil; SHA-256 / SHA-512 ve manifest.json ile devam ediliyor."
+          fi
+
+      - name: Çıktıları doğrula
+        run: |
+          ls -lh build/output/
+          cat build/output/*.sha256
+          cat build/output/*.manifest.json
+
+      - name: GitHub Release olarak yayınla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || 'v1.0.0' }}
+          name: "StoneOS ${{ inputs.release_tag || 'v1.0.0' }} — Obsidian (x86_64 Bootable ISO)"
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: false
+          files: |
+            build/output/*.iso
+            build/output/*.sha256
+            build/output/*.sha512
+            build/output/*.manifest.json
+            build/output/*.asc
+            keys/STONEOS-PUBLIC-KEY.asc
+          body: |
+            ## StoneOS v1.0.0 (Obsidian) — Saf Android TV x86_64 Bootable ISO
+
+            - **Taban:** Bliss OS 16 (x86_64, Intel HD / Mesa donanım hızlandırma, `libndk` ARM çeviri, Google Play Store)
+            - **Ön Yüklü TV Uygulamaları:** Projectivy Launcher (varsayılan TV ana ekranı), SmartTube (reklamsız 4K YouTube), TiviMate (IPTV), Kodi x86, Material Files + `apks/` klasörüne bırakılan ek APK'lar
+            - **LG TV & Kumanda Desteği:** FLIRC USB IR (Gen1/Gen2), Pulse-Eight USB-CEC, RP2040 `pico-cec`, LG NEC IR tuş tablosu ve ekstra donanımsız **dahili Wi-Fi Telefon Kumandası (`http://<laptop-ip>:8787`)**
+            - **Doğrulama & İmza:** `.sha256`, `.sha512`, `.manifest.json` (ve GPG secret tanımlıysa `.asc` ayrık imza)
+            - **Kurulum:** Tek USB ile Tam Otomatik SSD Kurulumu + Canlı Test (Live HDMI TV) modu
+            - **Not (DRM):** x86_64 PC donanımında Widevine L1 donanım anahtarı bulunmadığından Netflix/Disney+ Android uygulamaları Widevine L3 (SD) ile sınırlıdır; YouTube (SmartTube), IPTV (TiviMate/Kodi) ve yerel medya tam donanım hızlandırmalı çalışır.

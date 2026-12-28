@@ -1,0 +1,42 @@
+# ==============================================================================
+# StoneOS v1.0.0 — Bootable ISO GRUB2 Yapılandırması (UEFI & Legacy BIOS)
+# ==============================================================================
+set default="__STONEOS_GRUB_DEFAULT__"
+set timeout=__STONEOS_GRUB_TIMEOUT__
+set color_normal=white/black
+set color_highlight=black/light-cyan
+
+search --no-floppy --set=root --file /stoneos.marker
+
+# Intel HD 620 / Mesa donanım hızlandırma ve TV Box çekirdek parametreleri
+set tv_flags="quiet root=/dev/ram0 androidboot.selinux=permissive HWC=drm_minigbm GRALLOC=minigbm button.lid_init_state=open consoleblank=0 SRC=/"
+
+menuentry "StoneOS v1.0.0 — Tam Otomatik Kurulum (Sifir Soru / Dahili SSD'ye Kur)" --class android-x86 {
+    echo "StoneOS v1.0.0 Tam Otomatik Kurulum baslatiliyor..."
+    linux /kernel $tv_flags STONEOS_UNATTENDED=1 AUTO_INSTALL=0 INSTALL=0
+    initrd /initrd.img
+}
+
+menuentry "StoneOS v1.0.0 — Canli Test (USB Live - LG / Harici HDMI TV Modu)" --class android-x86 {
+    echo "StoneOS v1.0.0 Canli TV Modu yukleniyor (Dahili panel kapali, HDMI aktif)..."
+    linux /kernel $tv_flags video=eDP-1:d video=LVDS-1:d
+    initrd /initrd.img
+}
+
+menuentry "StoneOS v1.0.0 — Canli Test (Laptop Ekrani / Bakim Modu)" --class android-x86 {
+    echo "StoneOS v1.0.0 Laptop Bakim Modu yukleniyor..."
+    linux /kernel $tv_flags
+    initrd /initrd.img
+}
+
+menuentry "StoneOS v1.0.0 — Manuel Disk Secimli Kurulum (Etkilesimli)" --class android-x86 {
+    echo "StoneOS v1.0.0 Etkilesimli Kurulum baslatiliyor..."
+    linux /kernel $tv_flags INSTALL=1 AUTO_INSTALL=0
+    initrd /initrd.img
+}
+
+menuentry "StoneOS v1.0.0 — Guvenli Grafik Modu (Sorun Giderme)" --class android-x86 {
+    echo "StoneOS v1.0.0 Guvenli Grafik Modu yukleniyor..."
+    linux /kernel quiet root=/dev/ram0 androidboot.selinux=permissive nomodeset HWACCEL=0 SRC=/
+    initrd /initrd.img
+}

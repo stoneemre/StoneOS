@@ -1,0 +1,49 @@
+# ==============================================================================
+# StoneOS — LG TV Standart NEC Kızılötesi (IR) Tuş Tablosu
+# ==============================================================================
+# Linux rc-core / ir-keytable ile USB IR alıcısı kullanıldığında LG TV
+# kumandasının (AKB serisi / Magic Remote IR tuşları) scancode eşlemesi.
+# Kullanım: ir-keytable -c -w /system/etc/stoneos/lg_nec_keymap.toml
+
+[[protocols]]
+name = "lg_tv_nec"
+protocol = "nec"
+variant = "nec"
+
+[protocols.scancodes]
+# Yön ve Onay Tuşları
+0x0440 = "KEY_UP"
+0x0441 = "KEY_DOWN"
+0x0407 = "KEY_LEFT"
+0x0406 = "KEY_RIGHT"
+0x0444 = "KEY_ENTER"
+
+# Navigasyon ve Menü
+0x0428 = "KEY_BACK"
+0x047c = "KEY_HOME"
+0x0443 = "KEY_MENU"
+0x045b = "KEY_EXIT"
+0x04aa = "KEY_INFO"
+
+# Ses ve Kanal
+0x0402 = "KEY_VOLUMEUP"
+0x0403 = "KEY_VOLUMEDOWN"
+0x0409 = "KEY_MUTE"
+0x0400 = "KEY_CHANNELUP"
+0x0401 = "KEY_CHANNELDOWN"
+
+# Medya Oynatma
+0x04b0 = "KEY_PLAY"
+0x04ba = "KEY_PAUSE"
+0x04b1 = "KEY_STOP"
+0x048f = "KEY_REWIND"
+0x048e = "KEY_FASTFORWARD"
+
+# Renk Tuşları (Kırmızı / Yeşil / Sarı / Mavi)
+0x0472 = "KEY_RED"
+0x0471 = "KEY_GREEN"
+0x0463 = "KEY_YELLOW"
+0x0461 = "KEY_BLUE"
+
+# Güç
+0x0408 = "KEY_POWER"

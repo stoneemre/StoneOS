@@ -1,0 +1,9 @@
+build/
+*.iso
+*.iso.sha256
+*.iso.sha512
+*.iso.asc
+*.img
+*.zip
+.DS_Store
+Thumbs.db
