@@ -155,10 +155,18 @@ fi
 
 if grep -q '__STONEOS_INSTALL_DIR__' "${PROJECT_ROOT}/overlay/grub/installed_grub.cfg.template" && \
    grep -q 'STONEOS_ROOT' "${PROJECT_ROOT}/overlay/grub/installed_grub.cfg.template" && \
-   grep -q 'video=eDP-1:d' "${PROJECT_ROOT}/overlay/grub/installed_grub.cfg.template"; then
-    ok "installed_grub.cfg.template doğrulandı"
+   grep -q 'SRC=/__STONEOS_INSTALL_DIR__ DATA=' "${PROJECT_ROOT}/overlay/grub/installed_grub.cfg.template" && \
+   ! grep -q 'DATA=/__STONEOS_INSTALL_DIR__/data' "${PROJECT_ROOT}/overlay/grub/installed_grub.cfg.template"; then
+    ok "installed_grub.cfg.template doğrulandı (DATA= düzeltildi)"
 else
-    err "installed_grub.cfg.template eksik parametre!"
+    err "installed_grub.cfg.template eksik veya çift DATA yolu!"
+fi
+
+if grep -q '/sbin/stoneos-unattended-install.sh' "${PROJECT_ROOT}/scripts/build-iso.sh" && \
+   ! grep -q '/scripts/stoneos-unattended-install.sh' "${PROJECT_ROOT}/scripts/build-iso.sh"; then
+    ok "build-iso.sh kurulum betiğini /sbin/ altına yerleştiriyor"
+else
+    err "build-iso.sh kurulum betiği hâlâ /scripts/ altında!"
 fi
 
 WF_FILE="${PROJECT_ROOT}/.github/workflows/build-stoneos-iso.yml"

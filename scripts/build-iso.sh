@@ -29,6 +29,7 @@ ISO_ROOT="${WORK_DIR}/iso_root"
 SFS_ROOT="${WORK_DIR}/sfs_root"
 EFS_MNT="${WORK_DIR}/efs_mnt"
 SYS_MNT="${WORK_DIR}/sys_mnt"
+EFI_IMG_MNT="${WORK_DIR}/efi_img_mnt"
 INITRD_ROOT="${WORK_DIR}/initrd_root"
 
 BUILD_TIMESTAMP="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
@@ -73,7 +74,7 @@ log() {
 
 cleanup() {
     set +e
-    for mp in "$SYS_MNT" "$EFS_MNT"; do
+    for mp in "$SYS_MNT" "$EFS_MNT" "$EFI_IMG_MNT"; do
         if mountpoint -q "$mp" 2>/dev/null; then
             umount "$mp" 2>/dev/null || umount -l "$mp" 2>/dev/null
         fi
@@ -274,18 +275,25 @@ patch_ext4_image() {
 extract_erofs_to_dir() {
     local erofs_img="$1"
     local dest_dir="$2"
-    mkdir -p "$dest_dir"
+    mkdir -p "$dest_dir" "$EFS_MNT"
 
+    # Tercih 1: Cekirdek mount -t erofs (SELinux xattr ve dosya izinlerini tam korur)
+    if mount -t erofs -o ro,loop "$erofs_img" "$EFS_MNT" 2>/dev/null; then
+        log "EROFS imajı çekirdek mount ile kopyalanıyor (xattr korunuyor)..."
+        cp -a "${EFS_MNT}/." "$dest_dir/"
+        umount "$EFS_MNT"
+        return 0
+    fi
+
+    # Tercih 2: fsck.erofs yedeği
     if command -v fsck.erofs >/dev/null 2>&1; then
         log "EROFS imajı fsck.erofs ile çıkarılıyor..."
         fsck.erofs --extract="$dest_dir" "$erofs_img"
-    else
-        log "EROFS imajı mount ile kopyalanıyor..."
-        mkdir -p "$EFS_MNT"
-        mount -t erofs -o ro,loop "$erofs_img" "$EFS_MNT"
-        cp -a "${EFS_MNT}/." "$dest_dir/"
-        umount "$EFS_MNT"
+        return 0
     fi
+
+    echo "HATA: EROFS imajı açılamadı (mount -t erofs ve fsck.erofs başarısız)!" >&2
+    exit 1
 }
 
 patch_erofs_image() {
@@ -401,10 +409,12 @@ patch_initrd() {
         esac
     )
 
-    mkdir -p "${INITRD_ROOT}/scripts"
+    # ÖNEMLİ: Bliss OS /init her açılışta /scripts/* altındaki her dosyayı source eder!
+    # Bu yüzden kurulum betiği KESİNLİKLE /sbin/ altına konmalıdır.
+    mkdir -p "${INITRD_ROOT}/sbin"
     install -m 0755 \
         "${PROJECT_ROOT}/installer/stoneos-unattended-install.sh" \
-        "${INITRD_ROOT}/scripts/stoneos-unattended-install.sh"
+        "${INITRD_ROOT}/sbin/stoneos-unattended-install.sh"
 
     if [[ -f "${INITRD_ROOT}/init" ]]; then
         if ! grep -q "STONEOS_UNATTENDED" "${INITRD_ROOT}/init"; then
@@ -416,7 +426,7 @@ patch_initrd() {
                 !injected && /\[ -n "\$INSTALL" \] && do_install/ {
                     print "# StoneOS Sifir Soru Otomatik Kurulum Tetikleyicisi (install.img ve suruculer hazir)"
                     print "if grep -q STONEOS_UNATTENDED=1 /proc/cmdline 2>/dev/null; then"
-                    print "    exec /bin/sh /scripts/stoneos-unattended-install.sh"
+                    print "    exec /bin/sh /sbin/stoneos-unattended-install.sh"
                     print "fi"
                     print ""
                     injected = 1
@@ -443,7 +453,7 @@ patch_initrd() {
                     print "    mount -t sysfs sys /sys 2>/dev/null || true"
                     print "    mount -t devtmpfs dev /dev 2>/dev/null || true"
                     print "    sleep 3"
-                    print "    exec /bin/sh /scripts/stoneos-unattended-install.sh"
+                    print "    exec /bin/sh /sbin/stoneos-unattended-install.sh"
                     print "fi"
                     injected = 1
                 }
@@ -479,8 +489,69 @@ render_grub_configs() {
     for target in "${ISO_ROOT}/efi/boot/grub.cfg" "${ISO_ROOT}/EFI/BOOT/grub.cfg"; do
         if [[ -d "$(dirname "$target")" ]]; then
             cp -f "$iso_grub" "$target"
+            rm -f "$(dirname "$target")/android.cfg"
         fi
     done
+
+    # USB UEFI boot/grub/efi.img içindeki menüyü de StoneOS ile güncelle
+    local efi_img="${ISO_ROOT}/boot/grub/efi.img"
+    if [[ -f "$efi_img" ]]; then
+        log "boot/grub/efi.img içindeki UEFI menüsü StoneOS ile güncelleniyor..."
+        mkdir -p "$EFI_IMG_MNT"
+        if mount -o loop,rw "$efi_img" "$EFI_IMG_MNT" 2>/dev/null; then
+            mkdir -p "${EFI_IMG_MNT}/EFI/BOOT" "${EFI_IMG_MNT}/boot/grub"
+            cp -f "$iso_grub" "${EFI_IMG_MNT}/EFI/BOOT/grub.cfg"
+            cp -f "$iso_grub" "${EFI_IMG_MNT}/boot/grub/grub.cfg"
+            rm -f "${EFI_IMG_MNT}/EFI/BOOT/android.cfg"
+            sync
+            umount "$EFI_IMG_MNT"
+        else
+            log "UYARI: boot/grub/efi.img bağlanamadı, atlandı."
+        fi
+    fi
+
+    # Legacy BIOS isolinux/isolinux.cfg menüsünü StoneOS ile güncelle
+    if [[ -d "${ISO_ROOT}/isolinux" ]]; then
+        cat > "${ISO_ROOT}/isolinux/isolinux.cfg" <<EOF
+default vesamenu.c32
+timeout $((STONEOS_GRUB_TIMEOUT * 10))
+
+menu title StoneOS v${STONEOS_VERSION} (${STONEOS_CODENAME}) — Boot Menu
+menu color border 0 #ffffffff #00000000
+menu color sel 7 #ff000000 #ff38bdf8
+menu color title 0 #ffffffff #00000000
+menu color tabmsg 0 #ff94a3b8 #00000000
+menu color unsel 0 #ffffffff #00000000
+menu color hotsel 0 #ff000000 #ff38bdf8
+menu color hotkey 7 #ff38bdf8 #00000000
+
+label unattended
+    menu label ^StoneOS v${STONEOS_VERSION} - Tam Otomatik Kurulum (SSD)
+    menu default
+    kernel /kernel
+    append initrd=/initrd.img root=/dev/ram0 quiet androidboot.selinux=permissive SETUPWIZARD=0 button.lid_init_state=open consoleblank=0 SRC=/ STONEOS_UNATTENDED=1 INSTALL=1
+
+label live_tv
+    menu label StoneOS v${STONEOS_VERSION} - Canli Test (HDMI TV Modu)
+    kernel /kernel
+    append initrd=/initrd.img root=/dev/ram0 quiet androidboot.selinux=permissive SETUPWIZARD=0 button.lid_init_state=open consoleblank=0 SRC=/ video=eDP-1:d video=LVDS-1:d
+
+label live_laptop
+    menu label StoneOS v${STONEOS_VERSION} - Canli Test (Laptop Ekrani / Bakim)
+    kernel /kernel
+    append initrd=/initrd.img root=/dev/ram0 quiet androidboot.selinux=permissive SETUPWIZARD=0 button.lid_init_state=open consoleblank=0 SRC=/
+
+label manual_install
+    menu label StoneOS v${STONEOS_VERSION} - Manuel Disk Secimli Kurulum
+    kernel /kernel
+    append initrd=/initrd.img root=/dev/ram0 quiet androidboot.selinux=permissive SETUPWIZARD=0 SRC=/ INSTALL=1
+
+label safe_gfx
+    menu label StoneOS v${STONEOS_VERSION} - Guvenli Grafik Modu (Sorun Giderme)
+    kernel /kernel
+    append initrd=/initrd.img root=/dev/ram0 androidboot.selinux=permissive SETUPWIZARD=0 nomodeset HWACCEL=0 SRC=/
+EOF
+    fi
 
     sed \
         -e "s|__STONEOS_INSTALL_DIR__|${STONEOS_INSTALL_DIR}|g" \

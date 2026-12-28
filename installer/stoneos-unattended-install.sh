@@ -18,6 +18,9 @@ ROOT_MNT="/tmp/stoneos_root"
 
 msg() {
     echo "[StoneOS-INSTALL] $*" >&2
+    if [ -n "${SERIAL_LOG:-}" ] && [ -w "$SERIAL_LOG" ]; then
+        echo "[StoneOS-INSTALL] $*" > "$SERIAL_LOG" 2>/dev/null || true
+    fi
 }
 
 die() {
@@ -26,6 +29,9 @@ die() {
     echo "[StoneOS-INSTALL] HATA: $*"
     echo "Acil durum kabugu (shell) aciliyor..."
     echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+    if [ -n "${SERIAL_LOG:-}" ] && [ -w "$SERIAL_LOG" ]; then
+        echo "[StoneOS-INSTALL] HATA: $*" > "$SERIAL_LOG" 2>/dev/null || true
+    fi
     exec /bin/sh
 }
 
@@ -255,7 +261,7 @@ deploy_system() {
     mkdir -p "${TARGET_DIR}/data"
 
     msg "StoneOS sistem dosyalari dahili SSD'ye kopyalaniyor..."
-    for f in kernel initrd.img ramdisk.img system.sfs system.efs system.img gearlock install.img stoneos.marker; do
+    for f in kernel initrd.img ramdisk.img system.sfs system.efs system.img gearlock stoneos.marker; do
         if [ -f "${SRC_MNT}/${f}" ]; then
             msg "  -> ${f}"
             cp -a "${SRC_MNT}/${f}" "${TARGET_DIR}/${f}" || die "${f} kopyalanamadi"
@@ -290,10 +296,17 @@ deploy_system() {
 }
 
 main() {
+    # QEMU ortamında CI VM test logları için seri konsola da yaz (gerçek laptobu etkilemez)
+    SERIAL_LOG=""
+    if [ -f /sys/class/dmi/id/sys_vendor ] && grep -qiE 'QEMU|Bochs' /sys/class/dmi/id/sys_vendor 2>/dev/null; then
+        [ -w /dev/ttyS0 ] && SERIAL_LOG="/dev/ttyS0"
+    fi
+
     clear 2>/dev/null || true
     echo "============================================================"
-    echo "   StoneOS v1.0.2 — Tam Otomatik (Sifir Soru) Kurulum"
+    echo "   StoneOS v1.0.3 — Tam Otomatik (Sifir Soru) Kurulum"
     echo "============================================================"
+    [ -n "$SERIAL_LOG" ] && echo "[StoneOS-INSTALL] START v1.0.3" > "$SERIAL_LOG" 2>/dev/null || true
 
     load_storage_modules
     mount_source_media
@@ -309,9 +322,10 @@ main() {
 
     echo ""
     echo "  Hedef Disk : ${TARGET_DISK} (${DISK_MODEL} ~ ${DISK_GB} GB)"
-    echo "  Islem      : Tamamen temizleyip StoneOS v1.0.2 kuracak."
+    echo "  Islem      : Tamamen temizleyip StoneOS v1.0.3 kuracak."
     echo ""
     echo "  5 saniye icinde basliyor... (Iptal icin Ctrl+C)"
+    [ -n "$SERIAL_LOG" ] && echo "[StoneOS-INSTALL] TARGET_DISK=${TARGET_DISK} (~${DISK_GB}GB)" > "$SERIAL_LOG" 2>/dev/null || true
     i=5
     while [ "$i" -gt 0 ]; do
         printf "  %d...\n" "$i"
@@ -327,8 +341,15 @@ main() {
     echo "  KURULUM TAMAMLANDI! USB bellegi cikarabilirsiniz."
     echo "  Sistem 5 saniye icinde StoneOS olarak yeniden basliyor..."
     echo "============================================================"
-    sleep 5
-    reboot -f
+    [ -n "$SERIAL_LOG" ] && echo "[StoneOS-INSTALL] COMPLETE" > "$SERIAL_LOG" 2>/dev/null || true
+    sync
+    sleep 2
+    reboot -f || echo b > /proc/sysrq-trigger
 }
+
+# Ek güvenlik kilidi: STONEOS_UNATTENDED=1 yoksa ASLA çalışma
+if ! grep -q 'STONEOS_UNATTENDED=1' /proc/cmdline 2>/dev/null; then
+    exit 0
+fi
 
 main "$@"

@@ -5,10 +5,10 @@
 
 # --- Saf Android TV Kimliği & StoneOS Markası ---
 ro.build.characteristics=tv
-ro.stoneos.version=1.0.2
+ro.stoneos.version=1.0.3
 ro.stoneos.codename=Obsidian
 ro.stoneos.edition=x86_64-tvbox
-ro.build.display.id=StoneOS-1.0.2-x86_64
+ro.build.display.id=StoneOS-1.0.3-x86_64
 ro.product.brand=StoneOS
 ro.product.model=StoneOS TV Box
 

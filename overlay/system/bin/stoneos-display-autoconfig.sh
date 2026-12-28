@@ -19,10 +19,15 @@ log() {
 
 # Varsayılan politika
 STONEOS_DISPLAY_POLICY="auto"
+STONEOS_DISABLE_INTERNAL_ON_HDMI="1"
 if [ -f "$CONFIG_FILE" ]; then
     POLICY_VAL="$(grep '^STONEOS_DISPLAY_POLICY=' "$CONFIG_FILE" | head -n 1 | cut -d'=' -f2 | tr -d '"')"
     if [ -n "$POLICY_VAL" ]; then
         STONEOS_DISPLAY_POLICY="$POLICY_VAL"
+    fi
+    DISABLE_INT_VAL="$(grep '^STONEOS_DISABLE_INTERNAL_ON_HDMI=' "$CONFIG_FILE" | head -n 1 | cut -d'=' -f2 | tr -d '"')"
+    if [ -n "$DISABLE_INT_VAL" ]; then
+        STONEOS_DISABLE_INTERNAL_ON_HDMI="$DISABLE_INT_VAL"
     fi
 fi
 
@@ -112,6 +117,16 @@ main() {
     CONN_NAME="$(basename "$EXT_CONN")"
     PREF_MODE="$(read_preferred_mode "$EXT_CONN")"
     log "Bağlı harici TV bulundu: ${CONN_NAME}, tercihli EDID modu: ${PREF_MODE:-bilinmiyor}"
+
+    # Harici HDMI/DP TV bağlıysa ve ayarda açıksa dahili laptop panelini kapat
+    if [ "$STONEOS_DISABLE_INTERNAL_ON_HDMI" = "1" ]; then
+        for int_conn in /sys/class/drm/card*-eDP-*/status /sys/class/drm/card*-LVDS-*/status; do
+            if [ -w "$int_conn" ]; then
+                echo "off" > "$int_conn" 2>/dev/null || true
+                log "Dahili panel kapatıldı: $(basename "$(dirname "$int_conn")")"
+            fi
+        done
+    fi
 
     TV_W="1920"
     TV_H="1080"
