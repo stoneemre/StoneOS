@@ -1,6 +1,9 @@
 name: Build StoneOS Bootable ISO
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       bliss_iso_url:
@@ -65,6 +68,19 @@ jobs:
       - name: Proje doğrulama testlerini çalıştır
         run: bash scripts/validate-project.sh
 
+      - name: Release etiketini belirle
+        id: meta
+        run: |
+          if [ -n "${{ inputs.release_tag }}" ]; then
+            TAG="${{ inputs.release_tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v1.0.0"
+          fi
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Yayın etiketi: ${TAG}"
+
       - name: Kullanıcı parametrelerini uygula
         run: |
           if [ -n "${{ inputs.bliss_iso_url }}" ]; then
@@ -112,27 +128,46 @@ jobs:
           cat build/output/*.sha256
           cat build/output/*.manifest.json
 
+      - name: Release dosyalarını hazırla (2 GiB limit uyumlu)
+        run: |
+          rm -rf build/release_assets
+          mkdir -p build/release_assets
+          for f in build/output/*.sha256 build/output/*.sha512 build/output/*.manifest.json build/output/*.asc keys/STONEOS-PUBLIC-KEY.asc; do
+            [ -f "$f" ] && cp -f "$f" build/release_assets/
+          done
+          MAX_BYTES=2097152000
+          for iso in build/output/*.iso; do
+            [ -f "$iso" ] || continue
+            ISO_NAME="$(basename "$iso")"
+            ISO_SIZE="$(stat -c%s "$iso")"
+            echo "ISO: ${ISO_NAME} (${ISO_SIZE} bayt)"
+            if [ "$ISO_SIZE" -lt "$MAX_BYTES" ]; then
+              cp -f "$iso" "build/release_assets/${ISO_NAME}"
+            else
+              echo "ISO 2 GiB GitHub Release limitini aşıyor; 1800 MiB parçalara bölünüyor..."
+              split -b 1800M -d -a 2 "$iso" "build/release_assets/${ISO_NAME}.part"
+            fi
+          done
+          ls -lh build/release_assets/
+
       - name: GitHub Release olarak yayınla
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.release_tag || 'v1.0.0' }}
-          name: "StoneOS ${{ inputs.release_tag || 'v1.0.0' }} — Obsidian (x86_64 Bootable ISO)"
+          tag_name: ${{ steps.meta.outputs.release_tag }}
+          name: "StoneOS ${{ steps.meta.outputs.release_tag }} — Obsidian (x86_64 Bootable ISO)"
           draft: false
           prerelease: false
           fail_on_unmatched_files: false
-          files: |
-            build/output/*.iso
-            build/output/*.sha256
-            build/output/*.sha512
-            build/output/*.manifest.json
-            build/output/*.asc
-            keys/STONEOS-PUBLIC-KEY.asc
+          files: build/release_assets/*
           body: |
             ## StoneOS v1.0.0 (Obsidian) — Saf Android TV x86_64 Bootable ISO
 
             - **Taban:** Bliss OS 16 (x86_64, Intel HD / Mesa donanım hızlandırma, `libndk` ARM çeviri, Google Play Store)
             - **Ön Yüklü TV Uygulamaları:** Projectivy Launcher (varsayılan TV ana ekranı), SmartTube (reklamsız 4K YouTube), TiviMate (IPTV), Kodi x86, Material Files + `apks/` klasörüne bırakılan ek APK'lar
             - **LG TV & Kumanda Desteği:** FLIRC USB IR (Gen1/Gen2), Pulse-Eight USB-CEC, RP2040 `pico-cec`, LG NEC IR tuş tablosu ve ekstra donanımsız **dahili Wi-Fi Telefon Kumandası (`http://<laptop-ip>:8787`)**
-            - **Doğrulama & İmza:** `.sha256`, `.sha512`, `.manifest.json` (ve GPG secret tanımlıysa `.asc` ayrık imza)
+            - **Doğrulama & İmza:** `.sha256`, `.sha512`, `.manifest.json`, `STONEOS-PUBLIC-KEY.asc` (ve GPG secret tanımlıysa `.asc` ayrık imza)
             - **Kurulum:** Tek USB ile Tam Otomatik SSD Kurulumu + Canlı Test (Live HDMI TV) modu
+            - **Büyük ISO Birleştirme (`.part*` dosyaları varsa):**
+              - Windows CMD: `copy /b StoneOS-v1.0.0-x86_64.iso.part* StoneOS-v1.0.0-x86_64.iso`
+              - Linux / macOS: `cat StoneOS-v1.0.0-x86_64.iso.part* > StoneOS-v1.0.0-x86_64.iso`
             - **Not (DRM):** x86_64 PC donanımında Widevine L1 donanım anahtarı bulunmadığından Netflix/Disney+ Android uygulamaları Widevine L3 (SD) ile sınırlıdır; YouTube (SmartTube), IPTV (TiviMate/Kodi) ve yerel medya tam donanım hızlandırmalı çalışır.
