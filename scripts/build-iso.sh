@@ -408,12 +408,13 @@ patch_initrd() {
 
     if [[ -f "${INITRD_ROOT}/init" ]]; then
         if ! grep -q "STONEOS_UNATTENDED" "${INITRD_ROOT}/init"; then
-            # Tercih 1: Depolama sürücüleri ve /mnt hazır olduktan sonra INSTALL/do_install kontrolünden önce ekle
-            if grep -qE 'do_install|INSTALL.*=' "${INITRD_ROOT}/init"; then
+            # Tercih 1: Bliss OS /init icinde /mnt, /src, /android, moduller ve install.img
+            # cikarildiktan HEMEN SONRA ("[ -n \"$INSTALL\" ] && do_install") kancayi ekle
+            if grep -q '\[ -n "\$INSTALL" \] && do_install' "${INITRD_ROOT}/init"; then
                 awk '
                 BEGIN { injected = 0 }
-                !injected && /do_install|INSTALL[[:space:]]*\)|\[ -n "\$INSTALL" \]|\[ "\$INSTALL"/ {
-                    print "# StoneOS Sifir Soru Otomatik Kurulum Tetikleyicisi (suruculer yuklu)"
+                !injected && /\[ -n "\$INSTALL" \] && do_install/ {
+                    print "# StoneOS Sifir Soru Otomatik Kurulum Tetikleyicisi (install.img ve suruculer hazir)"
                     print "if grep -q STONEOS_UNATTENDED=1 /proc/cmdline 2>/dev/null; then"
                     print "    exec /bin/sh /scripts/stoneos-unattended-install.sh"
                     print "fi"

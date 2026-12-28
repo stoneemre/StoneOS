@@ -15,7 +15,6 @@ INSTALL_DIR="stoneos"
 SRC_MNT="/mnt"
 EFI_MNT="/tmp/stoneos_efi"
 ROOT_MNT="/tmp/stoneos_root"
-TOOLS_MNT="/tmp/install_tools"
 
 msg() {
     echo "[StoneOS-INSTALL] $*" >&2
@@ -85,17 +84,9 @@ ensure_disk_tools() {
     fi
 
     if [ -f "${SRC_MNT}/install.img" ]; then
-        msg "Ek disk araclari icin install.img baglaniyor..."
-        mkdir -p "$TOOLS_MNT"
-        if mount -o ro,loop "${SRC_MNT}/install.img" "$TOOLS_MNT" 2>/dev/null; then
-            export PATH="${TOOLS_MNT}/sbin:${TOOLS_MNT}/bin:${TOOLS_MNT}/usr/sbin:${TOOLS_MNT}/usr/bin:${PATH}"
-            if [ -d "${TOOLS_MNT}/lib" ]; then
-                export LD_LIBRARY_PATH="${TOOLS_MNT}/lib:${TOOLS_MNT}/lib64:${TOOLS_MNT}/usr/lib:${LD_LIBRARY_PATH:-}"
-            fi
-            msg "install.img araclari PATH'e eklendi."
-        else
-            msg "UYARI: install.img baglanamadi."
-        fi
+        msg "Ek disk araclari icin install.img (gzip+cpio) cikariliyor..."
+        zcat "${SRC_MNT}/install.img" | ( cd /; cpio -iud >/dev/null 2>&1 ) || \
+            msg "UYARI: install.img cikarilamadi."
     fi
 
     command -v sgdisk >/dev/null 2>&1 || command -v parted >/dev/null 2>&1 || command -v sfdisk >/dev/null 2>&1 || \
@@ -202,10 +193,9 @@ partition_disk() {
     disk="$1"
     msg "Disk bolumleniyor (GPT): ${disk}"
 
-    dd if=/dev/zero of="$disk" bs=1M count=4 conv=fsync 2>/dev/null || true
-
     if command -v sgdisk >/dev/null 2>&1; then
-        sgdisk --zap-all "$disk" || die "sgdisk zap basarisiz"
+        sgdisk --zap-all "$disk" >/dev/null 2>&1 || true
+        sgdisk -o "$disk" || die "sgdisk gpt olusturulamadi"
         sgdisk -n 1:2048:+256M -t 1:ef00 -c 1:"STONEOS_EFI" "$disk" || die "EFI bolumu olusturulamadi"
         sgdisk -n 2:0:0 -t 2:8300 -c 2:"STONEOS_ROOT" "$disk" || die "ROOT bolumu olusturulamadi"
     elif command -v parted >/dev/null 2>&1; then
@@ -302,7 +292,7 @@ deploy_system() {
 main() {
     clear 2>/dev/null || true
     echo "============================================================"
-    echo "   StoneOS v1.0.1 — Tam Otomatik (Sifir Soru) Kurulum"
+    echo "   StoneOS v1.0.2 — Tam Otomatik (Sifir Soru) Kurulum"
     echo "============================================================"
 
     load_storage_modules
@@ -310,6 +300,7 @@ main() {
     ensure_disk_tools
 
     TARGET_DISK="$(detect_target_disk)" || die "Uygun dahili SSD/HDD bulunamadi!"
+    exec 2>&1
     [ -b "$TARGET_DISK" ] || die "Gecersiz hedef disk: ${TARGET_DISK}"
     DISK_NAME="$(basename "$TARGET_DISK")"
     DISK_MODEL="$(cat "/sys/block/${DISK_NAME}/device/model" 2>/dev/null || echo 'Dahili Disk')"
@@ -318,7 +309,7 @@ main() {
 
     echo ""
     echo "  Hedef Disk : ${TARGET_DISK} (${DISK_MODEL} ~ ${DISK_GB} GB)"
-    echo "  Islem      : Tamamen temizleyip StoneOS v1.0.1 kuracak."
+    echo "  Islem      : Tamamen temizleyip StoneOS v1.0.2 kuracak."
     echo ""
     echo "  5 saniye icinde basliyor... (Iptal icin Ctrl+C)"
     i=5
@@ -330,8 +321,6 @@ main() {
 
     partition_disk "$TARGET_DISK"
     deploy_system "$TARGET_DISK"
-
-    umount "$TOOLS_MNT" 2>/dev/null || true
 
     echo ""
     echo "============================================================"
