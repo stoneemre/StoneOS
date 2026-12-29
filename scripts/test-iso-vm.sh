@@ -260,11 +260,20 @@ fi
 if grep -q "android.software.leanback_only" "${SYS_PREFIX}/etc/permissions/com.stoneos.television.xml"; then
     fail "com.stoneos.television.xml içinde çökme yapan leanback_only kalmış!"
 fi
+SELINUX_CHECK=""
+if command -v getfattr >/dev/null 2>&1; then
+    SELINUX_CHECK="$(getfattr -d -m security.selinux "${SYS_PREFIX}/bin/sh" "${SYS_PREFIX}/bin/stoneos-firstboot.sh" 2>&1 || true)"
+else
+    SELINUX_CHECK="getfattr yok"
+fi
+INIT_GPU_CHECK="$(grep -iE 'virtio|llvmpipe|swiftshader|HWACCEL' "${SYS_PREFIX}/etc/init.sh" "${SYS_PREFIX}/vendor/etc/init.sh" 2>/dev/null | head -n 20 || true)"
+emit_oneline "notice" "EROFS SELinux Check" "SELINUX=[${SELINUX_CHECK}] | INIT_GPU=[${INIT_GPU_CHECK}]"
+
 log "[OK] FAZ 2 doğrulandı (${APK_COUNT} APK, güvenli prop/XML, EROFS)."
 
-# Yalnızca TEST sanal diskindeki GRUB'a seri konsol logu ve Bliss OS resmi VM modu ekle (gerçek ISO değişmez!)
+# Yalnızca TEST sanal diskindeki GRUB'a seri konsol logu ekle (gerçek ISO değişmez!)
 for gcfg in "${EFI_MNT}/EFI/BOOT/grub.cfg" "${EFI_MNT}/boot/grub/grub.cfg"; do
-    sed -i 's|^set tv_kernel_args="quiet |set tv_kernel_args="console=ttyS0,115200 androidboot.console=ttyS0 nomodeset HWACCEL=0 |' "$gcfg"
+    sed -i 's|^set tv_kernel_args="quiet |set tv_kernel_args="console=ttyS0,115200 androidboot.console=ttyS0 |' "$gcfg"
 done
 sync
 
@@ -286,7 +295,7 @@ timeout 240s qemu-system-x86_64 \
     -machine q35 \
     -m 2048 \
     -smp 2 \
-    -vga std \
+    -device virtio-vga,edid=on \
     "${ACCEL_ARGS[@]}" \
     "${EFI_FLAGS[@]}" \
     -device ich9-ahci,id=ahci \

@@ -24,12 +24,17 @@ menuentry "StoneOS v1.0.4 (Akilli Otomatik — HDMI TV + Laptop)" --class androi
     initrd /__STONEOS_INSTALL_DIR__/initrd.img
 }
 
+menuentry "StoneOS v1.0.4 (Intel HD / Mesa Uyumluluk Modu)" --class android-x86 {
+    linux /__STONEOS_INSTALL_DIR__/kernel $tv_kernel_args HWC=drm_minigbm GRALLOC=minigbm
+    initrd /__STONEOS_INSTALL_DIR__/initrd.img
+}
+
 menuentry "StoneOS v1.0.4 (Sadece Harici HDMI TV — Dahili Panel Kapali)" --class android-x86 {
     linux /__STONEOS_INSTALL_DIR__/kernel $tv_kernel_args video=eDP-1:d video=LVDS-1:d
     initrd /__STONEOS_INSTALL_DIR__/initrd.img
 }
 
-menuentry "StoneOS v1.0.4 (Guvenli Grafik / Kurtarma Modu)" --class android-x86 {
-    linux /__STONEOS_INSTALL_DIR__/kernel root=/dev/ram0 androidboot.selinux=permissive SETUPWIZARD=0 nomodeset HWACCEL=0 SRC=/__STONEOS_INSTALL_DIR__ DATA=
+menuentry "StoneOS v1.0.4 (Guvenli Grafik / Loglu Kurtarma Modu)" --class android-x86 {
+    linux /__STONEOS_INSTALL_DIR__/kernel root=/dev/ram0 androidboot.selinux=permissive SETUPWIZARD=0 DEBUG=1 nomodeset HWACCEL=0 SRC=/__STONEOS_INSTALL_DIR__ DATA=
     initrd /__STONEOS_INSTALL_DIR__/initrd.img
 }
