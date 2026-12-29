@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  StoneOS — Güvenli Android TV (Leanback) Özellik Bildirimi
-  Not: Standart Bliss OS 16 (non-ATV) yapısında TvSystemUI / TvSettings
-  bulunmadığı için SystemServer / SystemUI çökmesini önlemek amacıyla
-  leanback_only, hardware.type.television ve unavailable-feature bayrakları
-  bilinçli olarak eklenmemiştir.
+  StoneOS — Güvenli Donanım ve Medya Özellik Bildirimi
+  Not: Standart Bliss OS 16 (non-ATV GApps) yapısında TvSystemUI / TvSettings /
+  TvInputManager bulunmadığı için ATV-özel sistem özellikleri (leanback / live TV /
+  television donanım tipi) RescueParty / SystemUI çökmesini önlemek amacıyla
+  bilinçli olarak eklenmemiştir. Saf TV deneyimi Projectivy Launcher ve ön yüklü
+  TV uygulamalarıyla sağlanır.
 -->
 <permissions>
-    <feature name="android.software.leanback" />
     <feature name="android.hardware.gamepad" />
     <feature name="android.hardware.faketouch" />
     <feature name="android.software.picture_in_picture" />
-    <feature name="android.software.live_tv" />
     <feature name="android.software.app_widgets" />
 </permissions>

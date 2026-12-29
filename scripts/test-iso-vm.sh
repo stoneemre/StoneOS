@@ -257,8 +257,8 @@ grep -q "^persist.sys.taskbar.enable=0$" "${SYS_PREFIX}/build.prop" || fail "bui
 if grep -q "^ro.build.characteristics=tv$" "${SYS_PREFIX}/build.prop"; then
     fail "build.prop içinde çökme yapan ro.build.characteristics=tv kalmış!"
 fi
-if grep -q "android.software.leanback_only" "${SYS_PREFIX}/etc/permissions/com.stoneos.television.xml"; then
-    fail "com.stoneos.television.xml içinde çökme yapan leanback_only kalmış!"
+if grep -qE "android\.software\.leanback|android\.software\.live_tv" "${SYS_PREFIX}/etc/permissions/com.stoneos.television.xml"; then
+    fail "com.stoneos.television.xml içinde çökme yapan leanback/live_tv kalmış!"
 fi
 SELINUX_CHECK=""
 if command -v getfattr >/dev/null 2>&1; then
@@ -391,11 +391,38 @@ if [[ -f "${DATA_DIR}/local/stoneos/.provisioned_v1" ]] && grep -q "Projectivy L
     STAMP_OK=1
 fi
 
-emit_oneline "notice" "VM Boot Summary" "ELAPSED=${BOOT_ELAPSED}s | BOOT_RC=${BOOT_RC} | STAMP=${STAMP_OK} | SHUTDOWN_CP=[${SHUTDOWN_CP}] | TOMB_LIST=[${TOMB_LIST}] | DROPBOX=[${DROPBOX_LIST}]"
+read_dropbox_entry() {
+    local fp="$1"
+    local lines="$2"
+    if [[ "$fp" == *.gz ]]; then
+        zcat "$fp" 2>/dev/null | head -n "$lines" | tr '\r\n' ' ' || true
+    else
+        head -n "$lines" "$fp" 2>/dev/null | tr '\r\n' ' ' || true
+    fi
+}
+
+SHUTDOWN_CP_SHORT="$(printf '%s' "$SHUTDOWN_CP" | cut -c1-300)"
+emit_oneline "notice" "VM Boot Summary" "ELAPSED=${BOOT_ELAPSED}s | BOOT_RC=${BOOT_RC} | STAMP=${STAMP_OK} | SHUTDOWN_CP=[${SHUTDOWN_CP_SHORT}] | TOMB_LIST=[${TOMB_LIST}] | DROPBOX=[${DROPBOX_LIST}]"
 emit_oneline "notice" "VM Apps & Logs" "APPS=[${DATA_APPS}] | FIRSTBOOT=[${FIRSTBOOT_SUMMARY}] | DISPLAY=[${DISPLAY_SUMMARY}] | AUDIO=[${AUDIO_SUMMARY}] | REMOTE=[${REMOTE_SUMMARY}] | WEB=[${WEBREMOTE_SUMMARY}]"
 
 if [[ "$BOOT_RC" -ne 124 || "$STAMP_OK" -ne 1 ]]; then
-    emit_oneline "error" "Shutdown/Dropbox/Tombstone Detail" "SHUTDOWN_CP=[${SHUTDOWN_CP}] | DROPBOX=[${DROPBOX_DETAIL}] | TOMB=[${TOMB_DETAIL}]"
+    if [[ -d "${DATA_DIR}/system/dropbox" ]]; then
+        CRASH_NEWEST="$(ls -1t "${DATA_DIR}/system/dropbox" 2>/dev/null | grep -E '^(system_app_crash|system_server_crash)' | head -n 1 || true)"
+        CRASH_OLDEST="$(ls -1tr "${DATA_DIR}/system/dropbox" 2>/dev/null | grep -E '^system_app_crash' | head -n 1 || true)"
+        WTF_NEWEST="$(ls -1t "${DATA_DIR}/system/dropbox" 2>/dev/null | grep -E '^system_server_wtf' | head -n 1 || true)"
+        if [[ -n "$CRASH_NEWEST" && -f "${DATA_DIR}/system/dropbox/${CRASH_NEWEST}" ]]; then
+            emit_oneline "error" "Dropbox Crash 1" "${CRASH_NEWEST}: $(read_dropbox_entry "${DATA_DIR}/system/dropbox/${CRASH_NEWEST}" 35)"
+        fi
+        if [[ -n "$CRASH_OLDEST" && "$CRASH_OLDEST" != "$CRASH_NEWEST" && -f "${DATA_DIR}/system/dropbox/${CRASH_OLDEST}" ]]; then
+            emit_oneline "error" "Dropbox Crash 2" "${CRASH_OLDEST}: $(read_dropbox_entry "${DATA_DIR}/system/dropbox/${CRASH_OLDEST}" 35)"
+        fi
+        if [[ -n "$WTF_NEWEST" && -f "${DATA_DIR}/system/dropbox/${WTF_NEWEST}" ]]; then
+            emit_oneline "error" "Dropbox WTF 1" "${WTF_NEWEST}: $(read_dropbox_entry "${DATA_DIR}/system/dropbox/${WTF_NEWEST}" 30)"
+        fi
+    fi
+    if [[ -f "${DATA_DIR}/tombstones/tombstone_00" ]]; then
+        emit_oneline "error" "Tombstone 00" "$(head -n 25 "${DATA_DIR}/tombstones/tombstone_00" 2>/dev/null | tr '\r\n' ' ' || true)"
+    fi
     emit_oneline "error" "Firstboot/Data Detail" "DATA=[${DATA_LIST}] | APPS=[${DATA_APPS}] | DROPBOX_LIST=[${DROPBOX_LIST}] | FIRSTBOOT=[${FIRSTBOOT_SUMMARY}] | DISPLAY=[${DISPLAY_SUMMARY}]"
 fi
 

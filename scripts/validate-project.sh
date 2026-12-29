@@ -68,7 +68,7 @@ if [[ -n "$PY_BIN" ]]; then
         err "com.stoneos.television.xml geçersiz XML!"
     fi
 else
-    if grep -q 'android.software.leanback' "$XML_FILE" && grep -q '</permissions>' "$XML_FILE"; then
+    if grep -q '<permissions>' "$XML_FILE" && grep -q '</permissions>' "$XML_FILE"; then
         ok "com.stoneos.television.xml temel yapı doğrulandı"
     else
         err "com.stoneos.television.xml eksik!"
@@ -91,10 +91,10 @@ else
     err "stoneos.prop eksik veya çökme yapan TV özelliği içeriyor!"
 fi
 
-if ! grep -q 'android.software.leanback_only' "$XML_FILE"; then
-    ok "com.stoneos.television.xml güvenli (leanback_only yok)"
+if ! grep -qE 'android\.software\.leanback|android\.software\.live_tv' "$XML_FILE"; then
+    ok "com.stoneos.television.xml güvenli (leanback/live_tv yok)"
 else
-    err "com.stoneos.television.xml içinde çökme yapan leanback_only var!"
+    err "com.stoneos.television.xml içinde çökme yapan leanback/live_tv var!"
 fi
 
 # 4. init.rc içindeki tüm betik referansları mevcut mu?
