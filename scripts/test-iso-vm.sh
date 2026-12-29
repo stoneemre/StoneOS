@@ -266,14 +266,14 @@ if command -v getfattr >/dev/null 2>&1; then
 else
     SELINUX_CHECK="getfattr yok"
 fi
-INIT_GPU_CHECK="$(grep -iE 'virtio|llvmpipe|swiftshader|HWACCEL' "${SYS_PREFIX}/etc/init.sh" "${SYS_PREFIX}/vendor/etc/init.sh" 2>/dev/null | head -n 20 || true)"
+INIT_GPU_CHECK="$(grep -n -A 12 'virtio_gpu' "${SYS_PREFIX}/etc/init.sh" 2>/dev/null | head -n 20 || true)"
 emit_oneline "notice" "EROFS SELinux Check" "SELINUX=[${SELINUX_CHECK}] | INIT_GPU=[${INIT_GPU_CHECK}]"
 
 log "[OK] FAZ 2 doğrulandı (${APK_COUNT} APK, güvenli prop/XML, EROFS)."
 
-# Yalnızca TEST sanal diskindeki GRUB'a seri konsol logu ekle (gerçek ISO değişmez!)
+# Yalnızca TEST sanal diskindeki GRUB'a seri konsol logu ve tam kmsg çıktısı ekle (gerçek ISO değişmez!)
 for gcfg in "${EFI_MNT}/EFI/BOOT/grub.cfg" "${EFI_MNT}/boot/grub/grub.cfg"; do
-    sed -i 's|^set tv_kernel_args="quiet |set tv_kernel_args="console=ttyS0,115200 androidboot.console=ttyS0 |' "$gcfg"
+    sed -i 's|^set tv_kernel_args="quiet |set tv_kernel_args="console=ttyS0,115200 androidboot.console=ttyS0 ignore_loglevel printk.devkmsg=on androidboot.loglevel=7 |' "$gcfg"
 done
 sync
 
@@ -290,6 +290,7 @@ LOOP_DEV=""
 log "FAZ 3: ISO çıkarıldı — DOĞRUDAN sanal SSD'den UEFI açılış (240 sn, VM grafik + seri konsol açık)..."
 touch "$BOOT_LOG"
 
+BOOT_START="$(date +%s)"
 set +e
 timeout 240s qemu-system-x86_64 \
     -machine q35 \
@@ -307,18 +308,17 @@ timeout 240s qemu-system-x86_64 \
     -no-reboot
 BOOT_RC=$?
 set -e
+BOOT_END="$(date +%s)"
+BOOT_ELAPSED="$((BOOT_END - BOOT_START))"
 
-log "FAZ 3 QEMU çıkış kodu: ${BOOT_RC} (124 = 240 sn boyunca kapanmadan çalıştı)"
+log "FAZ 3 QEMU çıkış kodu: ${BOOT_RC}, geçen süre: ${BOOT_ELAPSED}s (124 = 240 sn boyunca kapanmadan çalıştı)"
 echo "--- vm_boot.log (son 60 satır) ---"
 tail -n 60 "$BOOT_LOG" || true
 echo "----------------------------------"
 
-if [[ "$BOOT_RC" -ne 124 ]]; then
-    fail "KRİTİK HATA: Sanal makine açılış sırasında kapandı veya yeniden başladı (exit=${BOOT_RC})!"
-fi
-if grep -qE "Tam Otomatik \(Sifir Soru\) Kurulum" "$BOOT_LOG"; then
-    fail "KRİTİK HATA: SSD'den açılışta kurulum betiği tekrar çalıştı!"
-fi
+SHUTDOWN_LINES="$(grep -iE 'powerctl|power down|restarting|shutdown|panic|fatal|critical|exited 4 times|oom|killed|avc: denied|sys\.boot_completed|init: starting|surfaceflinger|zygote|system_server' "$BOOT_LOG" 2>/dev/null | tail -n 35 | tr '\r\n' ' ' || true)"
+emit_oneline "notice" "VM Boot Kmsg Key Lines" "ELAPSED=${BOOT_ELAPSED}s | RC=${BOOT_RC} | ${SHUTDOWN_LINES}"
+emit_oneline "notice" "VM Boot Log Final Tail" "$(tail -n 40 "$BOOT_LOG" 2>/dev/null || true)"
 
 LOOP_DEV="$(losetup -Pf --show "$VM_DISK")"
 sleep 1
@@ -333,11 +333,40 @@ DATA_LIST="$(ls -1 "$DATA_DIR" 2>/dev/null | tr '\n' ' ' || true)"
 DATA_APPS="$(find "${DATA_DIR}/app" -maxdepth 2 2>/dev/null | head -n 30 | tr '\n' ' ' || echo 'yok')"
 DROPBOX_LIST="$(ls -1 "${DATA_DIR}/system/dropbox" 2>/dev/null | head -n 20 | tr '\n' ' ' || echo 'yok')"
 
+SHUTDOWN_CP="yok"
+if [[ -d "${DATA_DIR}/system/shutdown-checkpoints" ]]; then
+    CP_LIST="$(ls -1t "${DATA_DIR}/system/shutdown-checkpoints" 2>/dev/null | tr '\n' ' ' || true)"
+    NEWEST_CP="$(ls -1t "${DATA_DIR}/system/shutdown-checkpoints" 2>/dev/null | head -n 1 || true)"
+    if [[ -n "$NEWEST_CP" && -f "${DATA_DIR}/system/shutdown-checkpoints/${NEWEST_CP}" ]]; then
+        SHUTDOWN_CP="files=[${CP_LIST}] newest=${NEWEST_CP}: $(head -n 25 "${DATA_DIR}/system/shutdown-checkpoints/${NEWEST_CP}" 2>/dev/null | tr '\r\n' ' ' || true)"
+    else
+        SHUTDOWN_CP="files=[${CP_LIST}]"
+    fi
+fi
+
+DROPBOX_DETAIL="yok"
+if [[ -d "${DATA_DIR}/system/dropbox" ]]; then
+    DB_FILES="$(ls -1t "${DATA_DIR}/system/dropbox" 2>/dev/null | grep -iE 'crash|wtf|boot|shutdown|panic|anr|system_server' | head -n 2 || true)"
+    if [[ -n "$DB_FILES" ]]; then
+        DROPBOX_DETAIL=""
+        while IFS= read -r dbf; do
+            [[ -n "$dbf" ]] || continue
+            dfp="${DATA_DIR}/system/dropbox/${dbf}"
+            if [[ "$dbf" == *.gz ]]; then
+                dtxt="$(zcat "$dfp" 2>/dev/null | head -n 20 | tr '\r\n' ' ' || true)"
+            else
+                dtxt="$(head -n 20 "$dfp" 2>/dev/null | tr '\r\n' ' ' || true)"
+            fi
+            DROPBOX_DETAIL="${DROPBOX_DETAIL} || ${dbf}: ${dtxt}"
+        done <<< "$DB_FILES"
+    fi
+fi
+
 TOMB_LIST="$(ls -1 "${DATA_DIR}/tombstones" 2>/dev/null | head -n 20 | tr '\n' ' ' || echo 'yok')"
 TOMB_DETAIL="yok"
 for tb in "${DATA_DIR}/tombstones/tombstone_00" "${DATA_DIR}/tombstones/tombstone_01"; do
     if [[ -f "$tb" ]]; then
-        TOMB_DETAIL="${TOMB_DETAIL} || $(basename "$tb"): $(head -n 18 "$tb" 2>/dev/null | tr '\r\n' ' ')"
+        TOMB_DETAIL="${TOMB_DETAIL} || $(basename "$tb"): $(head -n 18 "$tb" 2>/dev/null | tr '\r\n' ' ' || true)"
     fi
 done
 
@@ -348,30 +377,39 @@ AUDIO_SUMMARY="yok"
 REMOTE_SUMMARY="yok"
 WEBREMOTE_SUMMARY="yok"
 if [[ -f "${STONEOS_LOG_DIR}/firstboot.log" ]]; then
-    FIRSTBOOT_SUMMARY="$(cat "${STONEOS_LOG_DIR}/firstboot.log" 2>/dev/null | tr '\r\n' ' ')"
+    FIRSTBOOT_SUMMARY="$(cat "${STONEOS_LOG_DIR}/firstboot.log" 2>/dev/null | tr '\r\n' ' ' || true)"
     echo "--- firstboot.log ---"
     cat "${STONEOS_LOG_DIR}/firstboot.log" || true
 fi
-[[ -f "${STONEOS_LOG_DIR}/display.log" ]] && DISPLAY_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/display.log" 2>/dev/null | tr '\r\n' ' ')"
-[[ -f "${STONEOS_LOG_DIR}/audio.log" ]] && AUDIO_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/audio.log" 2>/dev/null | tr '\r\n' ' ')"
-[[ -f "${STONEOS_LOG_DIR}/remote.log" ]] && REMOTE_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/remote.log" 2>/dev/null | tr '\r\n' ' ')"
-[[ -f "${STONEOS_LOG_DIR}/webremote.log" ]] && WEBREMOTE_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/webremote.log" 2>/dev/null | tr '\r\n' ' ')"
+[[ -f "${STONEOS_LOG_DIR}/display.log" ]] && DISPLAY_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/display.log" 2>/dev/null | tr '\r\n' ' ' || true)"
+[[ -f "${STONEOS_LOG_DIR}/audio.log" ]] && AUDIO_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/audio.log" 2>/dev/null | tr '\r\n' ' ' || true)"
+[[ -f "${STONEOS_LOG_DIR}/remote.log" ]] && REMOTE_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/remote.log" 2>/dev/null | tr '\r\n' ' ' || true)"
+[[ -f "${STONEOS_LOG_DIR}/webremote.log" ]] && WEBREMOTE_SUMMARY="$(tail -n 10 "${STONEOS_LOG_DIR}/webremote.log" 2>/dev/null | tr '\r\n' ' ' || true)"
 
 STAMP_OK=0
 if [[ -f "${DATA_DIR}/local/stoneos/.provisioned_v1" ]] && grep -q "Projectivy Launcher aktif edildi" "${STONEOS_LOG_DIR}/firstboot.log" 2>/dev/null; then
     STAMP_OK=1
 fi
 
-emit_oneline "notice" "VM Boot Summary" "BOOT_RC=${BOOT_RC} | STAMP=${STAMP_OK} | TOMB_LIST=[${TOMB_LIST}] | DROPBOX=[${DROPBOX_LIST}]"
+emit_oneline "notice" "VM Boot Summary" "ELAPSED=${BOOT_ELAPSED}s | BOOT_RC=${BOOT_RC} | STAMP=${STAMP_OK} | SHUTDOWN_CP=[${SHUTDOWN_CP}] | TOMB_LIST=[${TOMB_LIST}] | DROPBOX=[${DROPBOX_LIST}]"
 emit_oneline "notice" "VM Apps & Logs" "APPS=[${DATA_APPS}] | FIRSTBOOT=[${FIRSTBOOT_SUMMARY}] | DISPLAY=[${DISPLAY_SUMMARY}] | AUDIO=[${AUDIO_SUMMARY}] | REMOTE=[${REMOTE_SUMMARY}] | WEB=[${WEBREMOTE_SUMMARY}]"
+
+if [[ "$BOOT_RC" -ne 124 || "$STAMP_OK" -ne 1 ]]; then
+    emit_oneline "error" "Shutdown/Dropbox/Tombstone Detail" "SHUTDOWN_CP=[${SHUTDOWN_CP}] | DROPBOX=[${DROPBOX_DETAIL}] | TOMB=[${TOMB_DETAIL}]"
+    emit_oneline "error" "Firstboot/Data Detail" "DATA=[${DATA_LIST}] | APPS=[${DATA_APPS}] | DROPBOX_LIST=[${DROPBOX_LIST}] | FIRSTBOOT=[${FIRSTBOOT_SUMMARY}] | DISPLAY=[${DISPLAY_SUMMARY}]"
+fi
 
 umount "$ROOT_MNT"
 losetup -d "$LOOP_DEV"
 LOOP_DEV=""
 
+if [[ "$BOOT_RC" -ne 124 ]]; then
+    fail "KRİTİK HATA: Sanal makine açılış sırasında kapandı veya yeniden başladı (exit=${BOOT_RC}, elapsed=${BOOT_ELAPSED}s)!"
+fi
+if grep -qE "Tam Otomatik \(Sifir Soru\) Kurulum" "$BOOT_LOG"; then
+    fail "KRİTİK HATA: SSD'den açılışta kurulum betiği tekrar çalıştı!"
+fi
 if [[ "$STAMP_OK" -ne 1 ]]; then
-    emit_oneline "error" "Tombstone Detail" "${TOMB_DETAIL}"
-    emit_oneline "error" "Firstboot/Data Detail" "DATA=[${DATA_LIST}] | APPS=[${DATA_APPS}] | DROPBOX=[${DROPBOX_LIST}] | FIRSTBOOT=[${FIRSTBOOT_SUMMARY}] | DISPLAY=[${DISPLAY_SUMMARY}]"
     fail "Android açıldı ancak .provisioned_v1 veya Projectivy aktivasyonu tamamlanmadı!"
 fi
 

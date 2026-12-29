@@ -500,6 +500,14 @@ render_grub_configs() {
     log "UEFI + BIOS GRUB2 önyükleyici yapılandırmaları oluşturuluyor..."
     mkdir -p "${ISO_ROOT}/boot/grub"
 
+    local orig_cfg=""
+    for cand in "${ISO_ROOT}/efi/boot/android.cfg" "${ISO_ROOT}/EFI/BOOT/android.cfg" "${ISO_ROOT}/boot/grub/grub.cfg" "${ISO_ROOT}/efi/boot/grub.cfg"; do
+        if [[ -f "$cand" ]]; then
+            orig_cfg="${orig_cfg} || $(basename "$cand"): $(grep -E 'add_entry|linux |kernel |set |SRC=|AUTO_LOAD|HWC=|GRALLOC=' "$cand" 2>/dev/null | head -n 20 | tr '\r\n' ' ' || true)"
+        fi
+    done
+    echo "::notice title=Base BlissOS Boot Configs::$(printf '%s' "$orig_cfg" | sed 's/  */ /g' | cut -c1-1200)"
+
     local iso_grub="${ISO_ROOT}/boot/grub/grub.cfg"
     sed \
         -e "s|__STONEOS_GRUB_DEFAULT__|${STONEOS_GRUB_DEFAULT}|g" \
